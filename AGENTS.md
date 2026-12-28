@@ -13,7 +13,7 @@ VLite 是 Windows 图片 / 视频查看器工具底座，主线 **Go + MyGo**（
 **界面语言**：Windows 11 Fluent（WinUI 风格）——Mica 标题栏、32px 自绘标题栏 + 系统原生窗口按钮、
 200px 可折叠侧栏、WinUI 中性色阶、4px 圆角、系统强调色。改 UI 前必读技能 `vlite-fluent-ui`（见第 5 节）。
 
-**当前版本**：`v0.1.3`。唯一来源 `internal/core/version.go` 的 `core.Version` 与 `mygo.json` 的 `version`
+**当前版本**：`v0.1.4`。唯一来源 `internal/core/version.go` 的 `core.Version` 与 `mygo.json` 的 `version`
 （两处必须一致，`cmd/vlite-go/version_test.go` 守卫）。未发布改动不提前改版本号。
 
 ## 2. 加新功能的入口（垂直切片）
@@ -41,7 +41,7 @@ go vet ./internal/core ./internal/fluent ./internal/platform ./internal/tools ./
 仅由 `-tags dev` 接线；重启前先向子进程所有顶层窗口投 `WM_CLOSE`（3 秒超时兜底 `Kill`），
 保证 `OnClose` 的窗口几何与 `OnWillQuit` 的配置不丢。
 
-发版：`powershell -ExecutionPolicy Bypass -File scripts/build_release.ps1` → `dist/vlite.exe`（引入纯 Go SQLite 后约 22 MiB），
+发版：`powershell -ExecutionPolicy Bypass -File scripts/build_release.ps1` → `vlite.exe`（纯 Go SQLite 后约 22 MiB），
 `.github/workflows/release.yml` 直接调它。图标 / DPI manifest / 版本信息在 `cmd/vlite-go/vlite_resources.syso`
 （已提交，任何构建自动链接）；改图标或版本号后跑 `scripts/gen_resources.ps1` 重新生成（需 windres）。
 `mygo build` 读 `mygo.json`，产物在 `dist/`。
@@ -108,14 +108,9 @@ testdata/      黄金夹具   assets/ 图标   scripts/ 图标·资源·压测�
     CI 同闸门。`platform/wic` 与 `platform/comutil` 不进 vet——COM vtable 调用必须把 `uintptr`
     转成指针，`go vet` 的 unsafeptr 检查无法建模这类调用，由各自测试守护。
 11. **版本号唯一来源**：只改 `internal/core/version.go` 与 `mygo.json` 两处；UI 与文档不另写硬编码版本号。
-12. **Mimosa 提交门禁**：本环境装了 Mimosa hook，`git commit` 触发 L3 扫描。
-    - 它按**会话内工具触及的文件**判定改动范围，不只是 git 暂存区；若用 `find`/`ls` 遍历过
-      `legacy/rust/tools/`，其中的历史路径穿越脚本会被误纳入候选并强制拦截提交。
-    - 这些归档文件按第 6 条不得修改，也不在提交里；若仅因此被拦，需用户在**宿主环境**设
-      `MIMOSA_GIT_GATE_MODE=warn` 后重启会话再提交（子 shell 内联 export 或 `--no-verify` 都绕不过）。
-    - 落在本次改动里的高危必须真修：`exec.Command(变量程序/可变参数…)` 视为命令注入——
-      固定程序用字面量（如 `exec.Command("go", args...)`），动态 exe 用 `os.StartProcess`；
-      文件写入用 `os.path.basename` + 白名单 + 固定目录拼接，别直接用外部路径 `open()`。
+12. **安全编码约定**：`exec.Command` 用字面量程序名（动态 exe 用 `os.StartProcess`），
+    文件写入在写入点就地做 basename + 白名单 + 固定目录拼接，避免命令注入与路径穿越；
+    不提交本机数据目录、日志、构建产物或临时诊断文件。
 
 ## 7. 约定与注意
 

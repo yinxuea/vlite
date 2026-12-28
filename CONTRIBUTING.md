@@ -37,9 +37,11 @@ go build ./...
 - **文件关联三处一致**：新增扩展名必须同时反映在 viewer domain、注册表和 `mygo.json`，`cmd/vlite-go/tools_test.go` 的漂移守卫会拦截不一致。
 - **不要修改 `legacy/rust/`**：它是可恢复备份，所有改动都应发生在 Go 主线。
 
-## 安全门禁
+## 安全开发约定
 
-本环境装有 Mimosa hook，`git commit` 会触发扫描。`exec.Command` 需用字面量程序名（动态 exe 用 `os.StartProcess`），文件写入要在写入点就地做路径校验。被误拦截时按 AGENTS.md 第 12 条处理。
+- `exec.Command` 使用字面量程序名；动态 exe 用 `os.StartProcess`，避免命令注入。
+- 文件写入在写入点就地做路径校验（basename + 白名单 + 固定目录拼接）。
+- 不要提交本机数据目录、日志、构建产物或临时诊断文件（见 `.gitignore`）。
 
 ## 报告问题
 

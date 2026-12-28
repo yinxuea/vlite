@@ -32,3 +32,8 @@ test_output.txt
 
 # Mimosa 安全扫描的本地日志产物（因人而异，不进版本库）
 /.mimosa/
+
+# 本地权限诊断/临时截图产物（不进版本库）
+/.acl-recovery/
+/.tmp-screenshots/
+/.ptc-repl-*.js

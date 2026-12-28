@@ -9,7 +9,7 @@
 #   -ldflags "-H=windowsgui"      GUI subsystem, no console window (same as mygo build)
 #   -ldflags "-X ...production=1" MyGo production mode (same as mygo build)
 #
-# Baseline `go build -o vlite.exe`: ~20.1 MiB; with these flags: ~12.1 MiB (-40%).
+# 含纯 Go SQLite 与 AVIF 兜底解码器的当前构建约 22 MiB（实测 23.1 MB）；这些裁剪开关仍可显著减小体积。
 #
 # Usage: powershell -ExecutionPolicy Bypass -File scripts/build_release.ps1
 $ErrorActionPreference = 'Stop'

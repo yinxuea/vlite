@@ -76,7 +76,7 @@ jobs:
           Write-Host "版本校验通过：tag=$tagVersion core=$coreVersion mygo=$mygoVersion"
 
       # 纯 Go 单二进制（无 cgo），自动链接 vlite_resources.syso（图标 + DPI manifest + 版本信息）。
-      # 体积优化见 scripts/build_release.ps1：~20.1 MiB → ~12.1 MiB（-40%）。
+      # 体积优化见 scripts/build_release.ps1；含纯 Go SQLite 与 AVIF 兜底解码器后约 22 MiB（实测 23.1 MB）。
       - name: Build release
         shell: pwsh
         run: ./scripts/build_release.ps1

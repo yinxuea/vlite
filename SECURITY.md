@@ -6,7 +6,7 @@
 
 ## 报告漏洞
 
-如果你发现安全漏洞，请**不要**公开提交 Issue 或 Pull Request。请通过 GitHub 的私有漏洞报告功能（Security 标签页的 "Report a vulnerability"）或 mailto 联系维护者，并提供：
+如果你发现安全漏洞，请**不要**公开提交 Issue 或 Pull Request。请通过 GitHub 的私有漏洞报告功能（Security 标签页的 "Report a vulnerability"）联系维护者，并提供：
 
 - 漏洞类型与影响范围
 - 复现步骤或最小示例
@@ -19,10 +19,11 @@
 
 ## 本项目的安全边界
 
-- Windows 桌面应用，绿色版；配置 / 日志 / 窗口几何写在 exe 同级目录
+- Windows 桌面应用，单二进制分发；配置 / 窗口几何 / 剪贴板历史统一写在 `%LOCALAPPDATA%\VLite\vlite.db`（可用 `VLITE_DATA_DIR` 覆盖），日志 `vlite.log` 与图片缓存 `clipboard-images/` 位于同目录，不写 exe 同级目录；旧运行目录数据启动时自动迁移并删除明文旧文件
 - 文件关联与注册表写入仅写 HKCU；默认程序通过写 `UserChoice`（含与系统一致的校验 Hash）静默设置，写入后用 `AssocQueryStringW` 校验，系统拒绝时回退系统设置页
 - 删除文件走回收站，不做不可逆删除
-- 解码仅使用 Windows WIC，不引入第三方解码器
+- 图片解码优先走 Windows WIC 直解；AVIF 在系统缺少 WIC 解码器时使用纯 Go 的 `github.com/gen2brain/gav1d` 兜底（32MP 像素预算保护）
+- 设置与剪贴板内容用 AES-256-GCM 加密，主密钥由 Windows DPAPI 保护；可用 `VLITE_ENCRYPTION_KEY`（base64 32 字节）覆盖以便测试
 
 ## 安全开发约定
 
