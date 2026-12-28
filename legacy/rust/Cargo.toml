@@ -1,0 +1,85 @@
+[workspace]
+members = [
+    "crates/vlite-core",
+    "crates/vlite-platform",
+    "crates/vlite-ui",
+    "crates/vlite-tool-api",
+    "crates/tool-viewer",
+    "crates/tool-video",
+]
+resolver = "2"
+
+# GPUI 底座统一在这里锁版本与 feature。所有 crate 必须 `{ workspace = true }`，
+# 不允许各自写版本号——0.10 时代五个 Cargo.toml 各写一份，升级时差点漏掉 tool-video。
+# 1.0 的 default 还带 x11 / web-threads；VLite 只支持 Windows，显式只开需要的三层。
+[workspace.dependencies]
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
+
+[package]
+name = "vlite"
+version = "0.1.1"
+edition = "2024"
+description = "A lightweight, extensible Windows tool suite base"
+build = "build.rs"
+
+# 工具以 feature 插拔。默认构建只带图片查看器：视频播放器暂时移除，
+# 需要时把 tool-video 加回 default 即可（代码与 feature 开关都保留着）。
+# --no-default-features 用于验证"删掉工具后宿主仍能编译"。
+[features]
+default = ["tool-viewer"]
+tool-viewer = ["dep:tool-viewer"]
+tool-video = ["dep:tool-video"]
+
+[build-dependencies]
+# 已在 gpui 依赖树里（lock 中已有），仅 Windows 构建脚本使用，不增加运行时体积。
+embed-resource = "3"
+
+[dependencies]
+vlite-core = { path = "crates/vlite-core" }
+vlite-platform = { path = "crates/vlite-platform" }
+vlite-ui = { path = "crates/vlite-ui" }
+vlite-tool-api = { path = "crates/vlite-tool-api" }
+tool-viewer = { path = "crates/tool-viewer", optional = true }
+tool-video = { path = "crates/tool-video", optional = true }
+gpui-kit = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 仅用于 themes/override.json 的变更通道（已在 gpui-kit 依赖树里，不增加编译量）。
+# 不能用 smol 的定时器：GPUI 执行器没有 reactor 驱动，会挂住。
+smol = "2"
+
+# 开发构建：保留全部调试信息与断言，但要开轻度优化。
+#
+# 为什么不是 0：dev 下 `opt-level = 0` 会让渲染布局、ROI 采样、图像通道转换
+# 这些每帧热路径跑在完全未优化的机器码上，开发期体感明显偏"肉"。
+# 1 是折中——只做单 crate 内联，不做全局分析，增量编译几乎不受影响。
+#
+# **它治不了关窗慢**，别误会：本机实测关窗到进程退出，
+# release 稳定 40–130ms，dev 在 90ms–1.3s 之间抖动，且 opt-level 0 与 1
+# 都是同样的抖动。真正的成因是这台机器装了 DXGI 调试层（Graphics Tools），
+# gpui 在 `cfg(debug_assertions)` 下会自动启用它，销毁 D3D 设备因此偶发慢一个量级。
+# 详见 docs/DEV.md 5.1 第 4 条。
+[profile.dev]
+opt-level = 1
+
+# WSOLA 的相似搜索是逐样本热循环，opt-level 1 下 2× 播放占用明显偏高；
+# 只对这一个纯 Rust 小 crate 开满优化，不动其它 crates 的增量构建速度。
+[profile.dev.package.wsola]
+opt-level = 3
+
+# 发布构建：按最高标准配置。
+# 每一行都写了代价，别让后来者以为是随手堆参数——这里的组合让首次构建
+# 从 9 分钟变成十几分钟，换来的是"能发出去"的二进制，不是"能跑"的二进制。
+[profile.release]
+opt-level = 3          # 全量优化
+lto = "fat"            # 跨 crate 内联 + 全局死代码消除（= 旧值 true，写明避免歧义）
+codegen-units = 1      # 整个 crate 编成一个单元：优化视野最大、去重最彻底
+                       # 代价是编译并行度归零，这是构建时间的主要来源
+panic = "unwind"       # **不能改成 abort**：abort 不展开栈，一处 panic 直接杀进程，
+                       # 资源不释放、catch_unwind 失效、崩溃现场也拿不到回溯。
+                       # 体积省几百 KB，换掉整个错误恢复能力，不值
+overflow-checks = true # 整数溢出 panic，而不是静默回绕成错误值。
+                       # 图片查看器里算的是像素坐标和文件偏移，回绕等于画错地方
+debug = 2              # 完整调试信息，全部进独立 .pdb（不占 exe 体积）
+strip = "symbols"      # exe 去掉符号表，体积最小；崩溃分析靠随附的 .pdb
+incremental = false    # 增量构建会牺牲优化质量，发布版一律关掉

@@ -1,0 +1,17 @@
+[package]
+name = "tool-video"
+version = "0.1.1"
+edition = "2021"
+description = "VLite 视频播放器工具：MF 解码、WASAPI 输出与倍速播放"
+
+[dependencies]
+vlite-core = { path = "../vlite-core" }
+vlite-ui = { path = "../vlite-ui" }
+vlite-platform = { path = "../vlite-platform" }
+vlite-tool-api = { path = "../vlite-tool-api" }
+gpui-kit = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+smol = "2"
+image = { version = "0.25", default-features = false, features = ["png"] }
+wsola = "0.3.0"

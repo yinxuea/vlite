@@ -1,0 +1,49 @@
+name: CI
+
+# Go 版本：只在 main 的 push / PR 上跑，Windows runner（WIC 直解需 Windows API）。
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Format
+        shell: pwsh
+        run: |
+          $files = gofmt -l .
+          if ($files) { Write-Error "not gofmt'ed: $files"; exit 1 }
+
+      # internal/platform/wic 必须把 COM 接口的 uintptr 转成 vtable 指针调用，
+      # go vet 的 unsafeptr 分析器无法建模这种调用，会误报；该包由自身回归测试守护。
+      - name: Vet
+        run: go vet ./internal/core ./internal/fluent ./internal/platform ./internal/tools ./internal/shell ./internal/dev/... ./internal/tools/viewer/... ./internal/tools/video ./cmd/vlite-go
+
+      - name: Build (pure Go, no cgo)
+        env:
+          CGO_ENABLED: "0"
+        run: go build -o vlite.exe ./cmd/vlite-go
+
+      # dev 标签的热重载接线只在 dev 构建下编译，正式构建覆盖不到，单独编一次兜底。
+      - name: Build (dev tag, hot reload wiring)
+        run: go build -tags dev -o vlite-dev.exe ./cmd/vlite-go
+
+      - name: Test
+        run: go test ./...

@@ -1,0 +1,113 @@
+name: Release
+
+# 打 v* tag 触发。只在 tag push 上跑：普通提交由 ci.yml 守着，不重复烧分钟。
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  # 发版要创建 Release 并上传资产，必须可写。
+  contents: write
+
+# 发版不允许中途取消：取消会留下 tag 却没有 Release 的半截状态。
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # 与 CI 同理：WIC 直解依赖 Windows API，且产物要带 syso 图标，只能在 Windows runner 上编。
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # tag 指向的提交未必在 main 上跑过 CI（本地打完 tag 直接推的情况），
+      # 所以发版前完整过一遍规范闸门（与 ci.yml / AGENTS.md 第 10 条同一套）：
+      # format → vet → test → build。比发完才发现红划算。
+      - name: Format
+        shell: pwsh
+        run: |
+          $files = gofmt -l .
+          if ($files) { Write-Error "not gofmt'ed: $files"; exit 1 }
+
+      # internal/platform/wic、internal/platform/comutil 不进 vet：COM vtable 调用
+      # 必须把 uintptr 转成指针，go vet 的 unsafeptr 分析器无法建模这种调用。
+      - name: Vet
+        run: go vet ./internal/core ./internal/fluent ./internal/platform ./internal/tools ./internal/shell ./internal/dev/... ./internal/tools/viewer/... ./internal/tools/video ./cmd/vlite-go
+
+      - name: Test
+        run: go test ./...
+
+      # 版本号唯一来源是 core.Version 与 mygo.json（version_test.go 守卫）。
+      # tag 必须与两者一致，否则拒绝发版。
+      - name: Verify tag version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = '${{ github.ref_name }}'
+          if ($tag -match '^v(.+)$') {
+            $tagVersion = $Matches[1]
+          } else {
+            throw "tag 必须以 v 开头：$tag"
+          }
+
+          $versionGo = Get-Content 'internal/core/version.go' -Raw
+          if ($versionGo -match 'const\s+Version\s*=\s*"([^"]+)"') {
+            $coreVersion = $Matches[1]
+          } else {
+            throw 'internal/core/version.go 里找不到 core.Version'
+          }
+
+          $meta = Get-Content 'mygo.json' -Raw | ConvertFrom-Json
+          $mygoVersion = $meta.version
+          if (-not $mygoVersion) { throw 'mygo.json 里找不到 version' }
+
+          if ($coreVersion -ne $mygoVersion) {
+            throw "版本漂移：core.Version=$coreVersion 与 mygo.json=$mygoVersion 不一致"
+          }
+          if ($tagVersion -ne $coreVersion) {
+            throw "tag 版本 $tagVersion 与 core.Version $coreVersion 不一致"
+          }
+          Write-Host "版本校验通过：tag=$tagVersion core=$coreVersion mygo=$mygoVersion"
+
+      # 纯 Go 单二进制（无 cgo），自动链接 vlite_resources.syso（图标 + DPI manifest + 版本信息）。
+      # 体积优化见 scripts/build_release.ps1：~20.1 MiB → ~12.1 MiB（-40%）。
+      - name: Build release
+        shell: pwsh
+        run: ./scripts/build_release.ps1
+
+      # 绿色 exe 压缩包：图标已在 syso 里嵌进 exe，运行时不依赖 assets/。
+      - name: Package portable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = '${{ github.ref_name }}'
+          $asset = "vlite-$tag-x86_64-windows.zip"
+          Compress-Archive -Path 'vlite.exe' -DestinationPath $asset -Force
+          Add-Content -Path $env:GITHUB_ENV -Value "ASSET=$asset" -Encoding utf8
+          Get-Item $asset | Select-Object Name, Length | Format-Table -AutoSize
+
+      # 发布 Release，Notes 从 commit 自动生成。预发布 tag 标记为 prerelease。
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = '${{ github.ref_name }}'
+          $asset = $env:ASSET
+          $releaseArgs = @($tag, $asset, '--title', "VLite $tag", '--generate-notes')
+          if ($tag -match '-') { $releaseArgs += '--prerelease' }
+
+          # 同一 tag 重推时走 upload --clobber，不让"Release 已存在"把流水线卡死。
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $asset --clobber
+          } else {
+            gh release create @releaseArgs
+          }

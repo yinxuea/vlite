@@ -1,0 +1,11 @@
+[package]
+name = "vlite-tool-api"
+version = "0.1.1"
+edition = "2021"
+description = "VLite 工具契约层：编译期注册表的最小类型定义，只有签名没有实现"
+
+[dependencies]
+# 契约里的设置项读写回调直接操作 `Config`（`fn(&Config) -> bool` / `fn(&mut Config, bool)`）：
+# 宿主按 descriptor 渲染设置页，工具读同一份配置，宿主不需要认识任何具体字段。
+vlite-core = { path = "../vlite-core" }
+gpui-kit = { workspace = true }

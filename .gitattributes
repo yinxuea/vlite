@@ -1,0 +1,12 @@
+# CI 的 gofmt 要求源码保持 LF。Windows 上的 core.autocrlf=true 会把
+# 检出文件改成 CRLF，导致 gofmt -l . 把全部 Go 文件判为未格式化。
+* text=auto eol=lf
+
+# 批处理在 Windows 上用 CRLF 更稳妥。
+*.bat text eol=crlf
+
+# 二进制资源不做换行符转换。
+*.ico binary
+*.png binary
+*.jpg binary
+*.gif binary

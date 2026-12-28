@@ -1,0 +1,91 @@
+{
+  "_source": "crates/vlite-core/src/config.rs tests (frozen Rust behavior)",
+  "_note": "Rust serde_json pretty output uses 2-space indent, keys in struct declaration order, empty maps/objects as {}, strings escaped with HTML-safe default OFF. Byte-equality target for save().",
+  "defaults": {
+    "recent_files": [],
+    "recent_limit": 20,
+    "check_associations": true,
+    "aggressive_default": true,
+    "associations_claimed": false,
+    "window_pos": null,
+    "last_page": "dashboard",
+    "shortcut_overrides": {},
+    "assoc_backup": {},
+    "theme": "dark",
+    "tool_data": {}
+  },
+  "tolerates_missing_fields": {
+    "input": {"theme": "light"},
+    "expected_theme": "light",
+    "expected_recent_limit": 20,
+    "expected_associations_claimed": false,
+    "expected_shortcut_overrides_empty": true,
+    "expected_tool_data_empty": true
+  },
+  "add_recent": {
+    "recent_limit": 3,
+    "inputs_absolute": ["C:/a.png", "C:/b.png", "C:/c.png", "C:/d.png"],
+    "expected_after_four": ["C:/d.png", "C:/c.png", "C:/b.png"],
+    "then_add": "C:/c.png",
+    "expected_after_dupe": ["C:/c.png", "C:/d.png", "C:/b.png"]
+  },
+  "corrupted_recents": {
+    "input": ["C:/ok.png", "C:/bad\ufffdname.png"],
+    "expected": ["C:/ok.png"]
+  },
+  "shortcut_overrides_scoped": {
+    "setup": [
+      ["host", "next", "ctrl+right"],
+      ["images", "next", "j"],
+      ["images", "prev", "k"]
+    ],
+    "expected": {
+      "host.next": "ctrl+right",
+      "images.next": "j",
+      "images.prev": "k",
+      "images.missing": null
+    },
+    "clear_scope_images_removes": 2,
+    "after_clear_host_next": "ctrl+right"
+  },
+  "clear_scope_does_not_match_longer_prefix": {
+    "setup": [["host", "help", "f1"], ["hostile", "help", "f2"]],
+    "clear_scope": "host",
+    "expected_removed": 1,
+    "expected_hostile_help": "f2"
+  },
+  "malformed_overrides": {
+    "raw_overrides": {
+      "images.next": "j",
+      "images.prev": "Ctrl+K",
+      "images.first": "ctrl + home",
+      "images.last": "",
+      "noscopeseperator": "q",
+      ".empty-scope": "q"
+    },
+    "expected_survivors": {"images.next": "j"},
+    "expected_count": 1
+  },
+  "legacy_capture": {
+    "input": {"recent_limit": 9, "image_fit": false, "viewer_strip": false, "video_loop": true},
+    "expected_recent_limit": 9,
+    "expected_legacy_keys": ["image_fit", "viewer_strip", "video_loop"]
+  },
+  "roundtrip": {
+    "config": {
+      "recent_files": ["C:/a.png", "C:/中文.png"],
+      "recent_limit": 7,
+      "check_associations": false,
+      "aggressive_default": false,
+      "associations_claimed": true,
+      "window_pos": [12.5, -3.25],
+      "last_page": "images",
+      "shortcut_overrides": {"images.next": "j", "host.help": "f1"},
+      "assoc_backup": {".png": "PhotoViewer"},
+      "theme": "light",
+      "tool_data": {"images": {"strip": false, "strip_height": 120.0, "size": [1200.0, 800.0]}}
+    },
+    "expected_roundtrip_equal": true,
+    "note": "Go object-key order is sorted by encoding/json; Rust BTreeMap also sorts keys, so map key order should match. Struct field order must match declaration order for byte equality."
+  }
+}

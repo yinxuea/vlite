@@ -1,0 +1,21 @@
+{
+  "_source": "crates/vlite-core/src/natural.rs tests (frozen Rust behavior)",
+  "_note": "Ordering encoded as -1/0/1 (less/equal/greater). These are the exact assertions from the Rust #[test] cases.",
+  "natural_cmp_sort": {
+    "input": ["10.png", "9.png", "1.png", "2.png"],
+    "expected": ["1.png", "2.png", "9.png", "10.png"]
+  },
+  "compare_names_sort": {
+    "input": ["a10b2.png", "a2b10.png", "a2b2.png", "a.png"],
+    "expected": ["a.png", "a2b2.png", "a2b10.png", "a10b2.png"]
+  },
+  "cmp_pairs": [
+    {"a": "A2.png", "b": "a10.png", "expected": -1},
+    {"a": "a1.png", "b": "ab.png", "expected": -1},
+    {"a": "a1.png", "b": "a1.png", "expected": 0}
+  ],
+  "display_path": [
+    {"input": "E:/tmp/vlite/a.png", "expected": "E:\\tmp\\vlite\\a.png"},
+    {"input": "E:\\tmp\\a.png", "expected": "E:\\tmp\\a.png"}
+  ]
+}

@@ -1,0 +1,19 @@
+[package]
+name = "vlite-ui"
+version = "0.1.1"
+edition = "2021"
+description = "VLite UI 设计系统：设计 token、布局原语、自绘标题栏与动效"
+
+[dependencies]
+gpui-kit = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 主题热重载的线程/通道（GPUI 执行器没有 reactor，不能用 smol 定时器）
+smol = "2"
+# 主题选择（ThemeKind）住在 core：core 不依赖 UI 层，方向是 ui -> core
+vlite-core = { path = "../vlite-core" }
+
+[dev-dependencies]
+# 仅测试用：开 test-support 才能用 #[gpui_kit::test] 无头窗口验布局。
+# dev 依赖只进测试构建，不进产品二进制。
+gpui-kit = { workspace = true, features = ["test-support"] }

@@ -1,0 +1,31 @@
+[package]
+name = "vlite-platform"
+version = "0.1.1"
+edition = "2021"
+description = "VLite 平台适配层：文件关联、窗口几何、控制台与系统对话框"
+
+[dependencies]
+vlite-core = { path = "../vlite-core" }
+winreg = "0.55"
+md-5 = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    # Direct3D11CreateDevice 的 cfg 要求 Direct3D + Dxgi 两个特性同时存在；
+    # Dxgi 由 Dxgi_Common 传递启用，Direct3D 不会被 Direct3D11 传递启用，必须显式列出
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D10",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Imaging",
+    "Win32_Media_Audio",
+    "Win32_Media_MediaFoundation",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_WindowsAndMessaging",
+] }

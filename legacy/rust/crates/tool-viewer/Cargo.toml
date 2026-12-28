@@ -1,0 +1,21 @@
+[package]
+name = "tool-viewer"
+version = "0.1.1"
+edition = "2021"
+description = "VLite 图片查看器工具：独立窗口、同目录翻页与缩放"
+
+[dependencies]
+vlite-core = { path = "../vlite-core" }
+vlite-ui = { path = "../vlite-ui" }
+vlite-platform = { path = "../vlite-platform" }
+vlite-tool-api = { path = "../vlite-tool-api" }
+gpui-kit = { workspace = true }
+# 工具私有偏好（tool_data）自己声明结构，core 不解释内容。
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 幻灯片的计时线程要把"该翻页了"送回 UI 协程。
+# 不能用 smol::Timer：GPUI 的执行器没有 reactor 驱动，定时器会永久挂住。
+smol = "2"
+# 缩略图自己解码并缩放（避免 GPUI 按原图分辨率解码）。
+# 特性与 gpui-pre 保持一致，Cargo 会合并成同一份编译产物，不增加编译量。
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff", "ico"] }

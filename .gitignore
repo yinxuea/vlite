@@ -1,0 +1,34 @@
+# Go/MyGo 构建产物
+/dist
+/vlite.exe
+*.exe
+
+# 归档 Rust 版本的旧构建产物（不进版本库）
+/legacy/rust/target
+/target
+
+# 构建/运行日志
+*.log
+
+# 本机会话数据（AI 助手的记忆/状态与临时文件，因人而异，不进版本库）
+/.workbuddy/
+/.workbuddy-ai/
+/.walicode/
+
+# 改动前的本地备份（不是 git 仓库时的兜底，不随代码走）
+/.backup
+
+# 编辑器/系统杂物
+*.swp
+Thumbs.db
+/.vscode/
+
+# 调试过程产物，不进版本库
+errors.txt
+test_output.txt
+
+# 性能基准测试图（体积大，由 scripts/gen_perf_images.py 生成）
+/.perfimg/
+
+# Mimosa 安全扫描的本地日志产物（因人而异，不进版本库）
+/.mimosa/
