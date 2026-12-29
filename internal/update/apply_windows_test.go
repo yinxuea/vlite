@@ -145,12 +145,13 @@ func TestCleanupArtifacts(t *testing.T) {
 	mustWrite(t, exe+".old", "old")
 	mustWrite(t, exe+".old.20250101000000", "older")
 	mustWrite(t, exe+".new", "partial")
-	if err := os.MkdirAll(filepath.Join(dataDir, "updates", "v0.2.0"), 0o755); err != nil {
+	updatesDir := filepath.Join(dataDir, "VLite-updates")
+	if err := os.MkdirAll(filepath.Join(updatesDir, "v0.2.0"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	mustWrite(t, filepath.Join(dataDir, "updates", "v0.2.0", "vlite.exe"), "staged")
+	mustWrite(t, filepath.Join(updatesDir, "v0.2.0", "vlite.exe"), "staged")
 
-	CleanupArtifacts(dataDir, exe)
+	CleanupArtifacts(updatesDir, exe)
 
 	// 最近一次备份保留一轮：.old 改名为 .old.prev，首启异常时还能手动恢复。
 	if _, err := os.Stat(exe + ".old"); !os.IsNotExist(err) {
@@ -164,7 +165,7 @@ func TestCleanupArtifacts(t *testing.T) {
 			t.Errorf("%s should be cleaned", gone)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(dataDir, "updates")); !os.IsNotExist(err) {
+	if _, err := os.Stat(updatesDir); !os.IsNotExist(err) {
 		t.Error("updates cache should be cleaned")
 	}
 	if got := readFile(t, exe); got != "new" {

@@ -97,10 +97,10 @@ func main() {
 	appStore = st
 	storage.SetDefault(st)
 	defer st.Close()
-	// 清理上一次自动更新留下的旧 exe 备份与 updates 缓存（助手可能仍在退出，删不掉的留到下次）。
+	// 清理上一次自动更新留下的旧 exe 备份与临时更新目录（助手可能仍在退出，删不掉的留到下次）。
 	if exe, err := os.Executable(); err == nil {
 		if abs, err := filepath.Abs(exe); err == nil {
-			update.CleanupArtifacts(shell.DataDir(), abs)
+			update.CleanupArtifacts(update.UpdatesDir(), abs)
 		}
 	}
 	shell.SetGeometryBackend(

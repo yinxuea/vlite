@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -76,6 +77,22 @@ func TestInsideDir(t *testing.T) {
 	}
 	if insideDir(filepath.Join(updates, "..", "vlite.exe"), updates) {
 		t.Error("traversal path must not be inside updates dir")
+	}
+}
+
+// 更新下载/暂存目录必须是系统临时目录下的 VLite-updates，而不是应用数据目录。
+func TestUpdatesDirIsSystemTemp(t *testing.T) {
+	dir := update.UpdatesDir()
+	rel, err := filepath.Rel(os.TempDir(), dir)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		t.Fatalf("UpdatesDir() = %q, want a subdirectory of the system temp dir %q (rel=%q, err=%v)", dir, os.TempDir(), rel, err)
+	}
+	if filepath.Base(dir) != "VLite-updates" {
+		t.Errorf("UpdatesDir() = %q, want base name VLite-updates", dir)
+	}
+	staged := filepath.Join(dir, "0.1.5-3", "vlite.exe")
+	if !insideDir(staged, update.UpdatesDir()) {
+		t.Errorf("staged exe %q should be accepted inside UpdatesDir()", staged)
 	}
 }
 

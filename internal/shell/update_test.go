@@ -112,7 +112,7 @@ func TestSettingsUpdateSection(t *testing.T) {
 		t.Errorf("download button should be gone while downloading: %q", tt.Texts())
 	}
 
-	a.SetUpdateState(UpdateState{Phase: UpdateDownloaded, Info: info, Staged: `C:\Users\me\AppData\Local\VLite\updates\v0.2.0\vlite.exe`, Done: 10 << 20, Total: 10 << 20})
+	a.SetUpdateState(UpdateState{Phase: UpdateDownloaded, Info: info, Staged: `C:\Users\me\AppData\Local\Temp\VLite-updates\v0.2.0\vlite.exe`, Done: 10 << 20, Total: 10 << 20})
 	tt.Frame()
 	if !tt.HasText("重启并安装") {
 		t.Errorf("install button missing: %q", tt.Texts())
@@ -134,7 +134,7 @@ func TestSettingsUpdateSection(t *testing.T) {
 	}
 
 	// 安装失败但暂存文件仍在：应提供重试安装，而不是让用户重新下载。
-	a.SetUpdateState(UpdateState{Phase: UpdateError, Info: info, Staged: `C:\Users\me\AppData\Local\VLite\updates\v0.2.0\vlite.exe`, Err: "当前程序所在目录不可写"})
+	a.SetUpdateState(UpdateState{Phase: UpdateError, Info: info, Staged: `C:\Users\me\AppData\Local\Temp\VLite-updates\v0.2.0\vlite.exe`, Err: "当前程序所在目录不可写"})
 	tt.Frame()
 	if !tt.HasText("重启并安装") {
 		t.Errorf("retry install button missing: %q", tt.Texts())

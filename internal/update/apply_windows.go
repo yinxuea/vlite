@@ -304,10 +304,10 @@ func copyFile(src, dst string) (err error) {
 	return nil
 }
 
-// CleanupArtifacts 在正常启动时清理自动更新留下的文件与 updates 目录。
+// CleanupArtifacts 在正常启动时清理自动更新留下的文件与临时更新目录（updatesDir，通常是 UpdatesDir()）。
 // 最近一次更新的 .old 备份先改名为 .old.prev 保留到下一次启动（新版首启异常时仍可手动恢复），
 // 更早的备份、带时间戳的备份与 .new 半成品直接清掉。尽力而为：删不掉的留到下次启动。
-func CleanupArtifacts(dataDir, exePath string) {
+func CleanupArtifacts(updatesDir, exePath string) {
 	if exePath != "" {
 		old := exePath + ".old"
 		prev := exePath + ".old.prev"
@@ -328,15 +328,14 @@ func CleanupArtifacts(dataDir, exePath string) {
 			}
 		}
 	}
-	if dataDir == "" {
+	if updatesDir == "" {
 		return
 	}
-	updates := filepath.Join(dataDir, "updates")
-	if _, err := os.Stat(updates); err != nil {
+	if _, err := os.Stat(updatesDir); err != nil {
 		return
 	}
-	if err := os.RemoveAll(updates); err != nil {
-		core.Warn("清理更新缓存失败（下次启动会再试）: %v", err)
+	if err := os.RemoveAll(updatesDir); err != nil {
+		core.Warn("清理临时更新目录失败（下次启动会再试）: %v", err)
 	}
 }
 

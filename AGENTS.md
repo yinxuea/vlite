@@ -135,12 +135,12 @@ testdata/      黄金夹具   assets/ 图标   scripts/ 图标·资源·压测�
   此时才会受匿名限额影响；
   资产 URL 按发布约定拼装 `vlite-<tag>-x86_64-windows.zip` 与 `SHA256SUMS.txt`，下载前从后者解析 SHA-256，
   缺少校验值就拒绝安装（API 回退得到的 Release 自带 digest 时仍优先使用）。
-  下载文件写到 `%LOCALAPPDATA%\VLite\updates\<版本>\`，校验通过后
+  下载文件写到系统临时目录 `%TEMP%\VLite-updates\<版本>\`（不放应用数据目录或 exe 所在目录），校验通过后
   只从 zip 根目录取 `vlite.exe` 暂存。点「重启并安装」后宿主写入一次性令牌，并以 `--apply-update=<目标 exe>`
   `--update-token=<令牌>` 启动暂存的新版自身作为更新助手（该模式在单实例锁与正常启动之前处理），当前进程退出；
   助手校验令牌与目标后等旧进程退出，把旧 exe 改名为 `vlite.exe.old`、复制新 exe 覆盖、启动新版本；
   新版本无法创建进程时回滚旧版本。正常启动后 `.old` 先改名为 `.old.prev` 保留到下一次启动再清理，
-  updates 缓存当次启动清理。
+  临时更新目录当次启动清理。
   程序目录不可写时提示手动下载；`-tags dev` 开发构建拒绝替换自身（下载仍可用）。
   真实联网冒烟：`$env:VLITE_LIVE_UPDATE_TEST='1'; go test ./internal/update ./cmd/vlite-go -run TestLive -v`
   （走 GitHub Releases 网页通道并下载约 10 MB 资产，CI 默认跳过）。

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -17,7 +18,6 @@ func TestLiveDownloadAndStage(t *testing.T) {
 	if os.Getenv("VLITE_LIVE_UPDATE_TEST") == "" {
 		t.Skip("设置 VLITE_LIVE_UPDATE_TEST=1 才下载真实 Release 资产")
 	}
-	t.Setenv("VLITE_DATA_DIR", t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
@@ -37,6 +37,8 @@ func TestLiveDownloadAndStage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("downloadAndStage: %v", err)
 	}
+	// 文件落在系统临时目录 %TEMP%\VLite-updates 下；测试结束清掉所属版本目录。
+	t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(staged)) })
 	info, err := os.Stat(staged)
 	if err != nil {
 		t.Fatalf("stat staged: %v", err)

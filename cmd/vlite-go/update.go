@@ -286,7 +286,8 @@ func downloadAndStage(ctx context.Context, pending *pendingRelease, progress fun
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(shell.DataDir(), "updates", safeVersionDir(pending.release.Tag))
+	// 下载与暂存放在系统临时目录（%TEMP%\VLite-updates），不再写进应用数据目录。
+	dir := filepath.Join(update.UpdatesDir(), safeVersionDir(pending.release.Tag))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("创建更新目录失败: %w", err)
 	}
@@ -376,9 +377,9 @@ func triggerUpdateInstall(staged string) {
 		fail(fmt.Errorf("无法定位更新包: %w", err), true)
 		return
 	}
-	// 只允许替换从本程序更新目录暂存的文件，避免异常状态替换任意 exe。
-	if !insideDir(stagedAbs, filepath.Join(shell.DataDir(), "updates")) {
-		fail(errors.New("更新包不在 VLite 更新目录中，已拒绝安装"), true)
+	// 只允许替换从本程序临时更新目录暂存的文件，避免异常状态替换任意 exe。
+	if !insideDir(stagedAbs, update.UpdatesDir()) {
+		fail(errors.New("更新包不在 VLite 临时更新目录中，已拒绝安装"), true)
 		return
 	}
 	if info, statErr := os.Stat(stagedAbs); statErr != nil || !info.Mode().IsRegular() {
