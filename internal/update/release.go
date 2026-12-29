@@ -29,6 +29,9 @@ const (
 	maxReleaseJSONBytes = 2 << 20
 	maxChecksumBytes    = 256 << 10
 	maxAtomBytes        = 2 << 20
+	// webProbeTimeout 是网页通道（releases/latest 跳转 + releases.atom）的探测时限。
+	// 两者并发，超时后回退 API；这样 github.com 被阻断时不会把整体检查拖到 40 秒以上。
+	webProbeTimeout = 10 * time.Second
 )
 
 var (
@@ -202,15 +205,35 @@ func (c *Client) Latest(ctx context.Context) (Release, error) {
 	return rel, nil
 }
 
-// LatestWeb 通过 GitHub 的网页通道获取最新正式 Release 的 tag，不消耗 GitHub REST API 额度：
+// LatestWeb 优先通过 GitHub 的网页通道获取最新正式 Release 的 tag，不消耗 GitHub REST API 额度：
 // 同时读 /releases/latest 的 302 跳转与 /releases.atom，任一成功即可，并取两者中按本包版本规则更高者。
 // 同时看 Atom 是为了让「同号小版本」（0.1.5-2）能稳定胜过基础版 v0.1.5，而不依赖 GitHub 对 latest 的排序。
 // GitHub 匿名 REST API 只有 60 次/小时/IP，共享出口很容易用满；网页通道没有这个限制。
+// 网页通道都不可用（github.com 被网络环境阻断/超时）时回退 REST API：两个域名的可达性并不总是一致，
+// 此时优先保证能检查到版本，而不是死守「不调用 API」。
 // 返回的 Release 不带 API 的 size / digest / body：资产按发布流水线约定拼出 zip 与 SHA256SUMS.txt，
 // 校验值在下载前从 SHA256SUMS.txt 解析（ResolveDigest 的既有回退路径）。
 func (c *Client) LatestWeb(ctx context.Context) (Release, error) {
-	redirTag, redirErr := c.latestTagFromRedirect(ctx)
-	atomTag, atomErr := c.latestTagFromAtom(ctx)
+	webCtx, cancel := context.WithTimeout(ctx, webProbeTimeout)
+	defer cancel()
+	type probeResult struct {
+		tag string
+		err error
+	}
+	redirCh := make(chan probeResult, 1)
+	atomCh := make(chan probeResult, 1)
+	go func() {
+		tag, err := c.latestTagFromRedirect(webCtx)
+		redirCh <- probeResult{tag: tag, err: err}
+	}()
+	go func() {
+		tag, err := c.latestTagFromAtom(webCtx)
+		atomCh <- probeResult{tag: tag, err: err}
+	}()
+	redirRes := <-redirCh
+	atomRes := <-atomCh
+	redirTag, redirErr := redirRes.tag, redirRes.err
+	atomTag, atomErr := atomRes.tag, atomRes.err
 	tag := ""
 	if redirErr == nil {
 		tag = redirTag
@@ -219,10 +242,18 @@ func (c *Client) LatestWeb(ctx context.Context) (Release, error) {
 		tag = atomTag
 	}
 	if tag == "" {
-		if errors.Is(redirErr, ErrNoRelease) || errors.Is(atomErr, ErrNoRelease) {
+		// 网页通道都失败：回退 REST API（api.github.com 可能与 github.com 的可达性不同）。
+		rel, apiErr := c.Latest(ctx)
+		if apiErr == nil {
+			return rel, nil
+		}
+		if errors.Is(redirErr, ErrNoRelease) && errors.Is(atomErr, ErrNoRelease) && errors.Is(apiErr, ErrNoRelease) {
 			return Release{}, ErrNoRelease
 		}
-		return Release{}, fmt.Errorf("获取最新版本失败：releases/latest：%v；releases.atom：%v", redirErr, atomErr)
+		if errors.Is(apiErr, ErrRateLimited) {
+			return Release{}, fmt.Errorf("GitHub 网页通道不可用（releases/latest：%v；releases.atom：%v），API 回退又遇到匿名限流（%v）", redirErr, atomErr, apiErr)
+		}
+		return Release{}, fmt.Errorf("获取最新版本失败：releases/latest：%v；releases.atom：%v；API 回退：%v", redirErr, atomErr, apiErr)
 	}
 	return c.releaseForTag(tag)
 }

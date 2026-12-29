@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -158,9 +159,12 @@ func TestSelectAsset(t *testing.T) {
 }
 
 func TestLatestWebUsesReleaseRedirect(t *testing.T) {
-	var hits []string
+	var hitsMu sync.Mutex
+	hits := map[string]int{}
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits = append(hits, r.URL.Path)
+		hitsMu.Lock()
+		hits[r.URL.Path]++
+		hitsMu.Unlock()
 		switch r.URL.Path {
 		case "/yinxuea/vlite/releases/latest":
 			http.Redirect(w, r, "/yinxuea/vlite/releases/tag/v0.2.0", http.StatusFound)
@@ -169,7 +173,7 @@ func TestLatestWebUsesReleaseRedirect(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := &Client{HTTP: srv.Client(), WebBase: srv.URL, Repo: Repo, UserAgent: "VLite/test"}
+	c := &Client{HTTP: srv.Client(), APIBase: srv.URL, WebBase: srv.URL, Repo: Repo, UserAgent: "VLite/test"}
 	rel, err := c.LatestWeb(context.Background())
 	if err != nil {
 		t.Fatalf("LatestWeb error: %v", err)
@@ -180,8 +184,14 @@ func TestLatestWebUsesReleaseRedirect(t *testing.T) {
 	if want := srv.URL + "/yinxuea/vlite/releases/tag/v0.2.0"; rel.HTMLURL != want {
 		t.Errorf("HTMLURL = %q, want %q", rel.HTMLURL, want)
 	}
-	if len(hits) != 2 || hits[0] != "/yinxuea/vlite/releases/latest" || hits[1] != "/yinxuea/vlite/releases.atom" {
-		t.Errorf("expected redirect + atom endpoints (no API) to be hit, got %v", hits)
+	hitsMu.Lock()
+	gotHits := map[string]int{}
+	for k, v := range hits {
+		gotHits[k] = v
+	}
+	hitsMu.Unlock()
+	if gotHits["/yinxuea/vlite/releases/latest"] != 1 || gotHits["/yinxuea/vlite/releases.atom"] != 1 || len(gotHits) != 2 {
+		t.Errorf("expected exactly redirect + atom endpoints (no API) to be hit, got %v", gotHits)
 	}
 	asset, err := SelectAsset(rel)
 	if err != nil {
@@ -218,7 +228,7 @@ func TestLatestWebPrefersIterationOverBase(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := &Client{HTTP: srv.Client(), WebBase: srv.URL, Repo: Repo}
+	c := &Client{HTTP: srv.Client(), APIBase: srv.URL, WebBase: srv.URL, Repo: Repo}
 	rel, err := c.LatestWeb(context.Background())
 	if err != nil {
 		t.Fatalf("LatestWeb error: %v", err)
@@ -258,7 +268,7 @@ func TestLatestWebFallsBackToAtom(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := &Client{HTTP: srv.Client(), WebBase: srv.URL, Repo: Repo}
+	c := &Client{HTTP: srv.Client(), APIBase: srv.URL, WebBase: srv.URL, Repo: Repo}
 	rel, err := c.LatestWeb(context.Background())
 	if err != nil {
 		t.Fatalf("LatestWeb error: %v", err)
@@ -274,9 +284,43 @@ func TestLatestWebNoRelease(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	defer srv.Close()
-	c := &Client{HTTP: srv.Client(), WebBase: srv.URL, Repo: Repo}
+	c := &Client{HTTP: srv.Client(), APIBase: srv.URL, WebBase: srv.URL, Repo: Repo}
 	if _, err := c.LatestWeb(context.Background()); !errors.Is(err, ErrNoRelease) {
 		t.Fatalf("err = %v, want ErrNoRelease", err)
+	}
+}
+
+// github.com 网页通道不可达时回退 REST API（即使 API 有匿名限额，能取到就用）。
+func TestLatestWebFallsBackToAPIWhenWebUnavailable(t *testing.T) {
+	var apiHits int
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/repos/yinxuea/vlite/releases/latest" {
+			apiHits++
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(sampleReleaseJSON))
+			return
+		}
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client(), APIBase: srv.URL, WebBase: srv.URL, Repo: Repo}
+	rel, err := c.LatestWeb(context.Background())
+	if err != nil {
+		t.Fatalf("LatestWeb error: %v", err)
+	}
+	if apiHits != 1 {
+		t.Errorf("API fallback hits = %d, want 1", apiHits)
+	}
+	if rel.Tag != "v0.2.0" {
+		t.Fatalf("tag = %q, want v0.2.0", rel.Tag)
+	}
+	// API 回退保留了 size 与 digest。
+	asset, err := SelectAsset(rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asset.Size != 123 || asset.Digest == "" {
+		t.Errorf("asset from API fallback = %+v, want size+digest", asset)
 	}
 }
 
@@ -293,7 +337,7 @@ func TestLatestWebResolveDigestFromSums(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := &Client{HTTP: srv.Client(), WebBase: srv.URL, Repo: Repo}
+	c := &Client{HTTP: srv.Client(), APIBase: srv.URL, WebBase: srv.URL, Repo: Repo}
 	rel, err := c.LatestWeb(context.Background())
 	if err != nil {
 		t.Fatal(err)

@@ -129,10 +129,12 @@ testdata/      黄金夹具   assets/ 图标   scripts/ 图标·资源·压测�
 - 所有持久化数据统一放在 `%LOCALAPPDATA%\VLite`（配置/几何/剪贴板历史在加密的 `vlite.db`，图片缓存在 `clipboard-images/`，日志 `vlite.log`）；`VLITE_DATA_DIR` 可覆盖。旧版 `config.json` / `geometry.json` / `data/*.json` 与 exe 同级目录的数据会在启动时自动迁移进 SQLite 并删除明文旧文件。`VLITE_ENCRYPTION_KEY`（base64 32 字节）可覆盖主密钥，便于测试。
 - **自动更新**：只依赖 GitHub 公开仓库 `yinxuea/vlite` 的 Releases，不需要自建服务器。
   设置页「更新」分区可手动检查 / 下载 / 重启并安装；启动时自动检查由配置 `check_updates` 控制（默认开），
-  只提示新版本，不自动下载或安装。客户端走 GitHub 网页通道：同时读 `releases/latest` 的 302 跳转与
-  `releases.atom`，取其中按本包版本规则最高者（同号小版本优先于基础版），不消耗 REST API 的 60 次/小时/IP 匿名额度；
+  只提示新版本，不自动下载或安装。客户端优先走 GitHub 网页通道：同时读 `releases/latest` 的 302 跳转与
+  `releases.atom`（并发，10 秒探测上限），取其中按本包版本规则最高者（同号小版本优先于基础版），
+  不消耗 REST API 的 60 次/小时/IP 匿名额度；网页通道都不可用（github.com 不可达/超时）时回退 REST API，
+  此时才会受匿名限额影响；
   资产 URL 按发布约定拼装 `vlite-<tag>-x86_64-windows.zip` 与 `SHA256SUMS.txt`，下载前从后者解析 SHA-256，
-  缺少校验值就拒绝安装（`internal/update` 仍保留 REST API 客户端与 digest 解析供测试/备用，但运行时不调用）。
+  缺少校验值就拒绝安装（API 回退得到的 Release 自带 digest 时仍优先使用）。
   下载文件写到 `%LOCALAPPDATA%\VLite\updates\<版本>\`，校验通过后
   只从 zip 根目录取 `vlite.exe` 暂存。点「重启并安装」后宿主写入一次性令牌，并以 `--apply-update=<目标 exe>`
   `--update-token=<令牌>` 启动暂存的新版自身作为更新助手（该模式在单实例锁与正常启动之前处理），当前进程退出；
