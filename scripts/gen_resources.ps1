@@ -64,6 +64,10 @@ $manifest = @"
 $rc = @"
 #include <winver.h>
 
+// MyGoIdentifier 告诉 MyGo「这是 mygo 打包的应用」，并作为单实例锁的 identifier。
+// 必须与 mygo.json 的 identifier 一致，否则 mygo build 产物与普通 go build 产物
+// 会各自持有一把锁，双击开图时另起一个底座而不是转发给已运行实例。
+
 1 ICON "vlite.ico"
 1 24 "manifest.xml"
 
@@ -87,6 +91,7 @@ BEGIN
       VALUE "OriginalFilename", "vlite.exe"
       VALUE "ProductName",      "VLite"
       VALUE "ProductVersion",   "$ver"
+      VALUE "MyGoIdentifier",   "com.vlite.viewer"
     END
   END
   BLOCK "VarFileInfo"

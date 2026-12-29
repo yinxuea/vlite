@@ -30,6 +30,9 @@ type ViewerPrefs struct {
 	WheelPrompted bool      `json:"wheel_prompted"`
 	SlideInterval int       `json:"slide_interval,omitempty"` // 幻灯片间隔（秒），2/3/5
 	SlideShuffle  bool      `json:"slide_shuffle,omitempty"`  // 幻灯片随机顺序
+	// SingleWindow 为真时，再次打开图片复用已有查看器窗口并替换当前图片；
+	// 默认为假：每次打开都新开一个独立窗口（多窗口）。
+	SingleWindow bool `json:"single_window,omitempty"`
 }
 
 // DefaultPrefs 返回与 Rust ViewerPrefs::default 一致的默认值。

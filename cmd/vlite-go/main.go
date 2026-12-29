@@ -5,6 +5,7 @@ package main
 import (
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -67,6 +68,12 @@ func main() {
 
 	// dev 构建下：监督进程在此接管（监听源码→重建→重启），应用子进程直接跳过。
 	maybeRunHotReload(os.Args[1:])
+
+	// 固定应用名：MyGo 的单实例锁 key 由「exe 版本资源里的 MyGoIdentifier + App.Name()」
+	// 组成。把名字钉死为 VLite，配合 vlite_resources.syso 里的 MyGoIdentifier，
+	// 才能让 mygo build / 纯 go build / dev 构建共用同一把锁；否则底座在托盘里时
+	// 双击图片会另起一个进程，而不是把打开请求转发给已有实例。
+	mygo.App.SetName("VLite")
 
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
@@ -160,8 +167,21 @@ func main() {
 			core.Warn("打开请求被拒: %s", req.Reason)
 			return
 		}
-		if req.Path != "" || req.Tool != "" {
-			openByTool(req.Tool, req.Path)
+		if req.Path != "" {
+			// MyGo 在本回调之后还会把同一批参数经 deliverArgs→OnOpenFile 投递一遍；
+			// 文件若会经那条路径到达，这里绝不能再 openByTool，否则一次打开请求
+			// 会产生两个查看器窗口。只有 MyGo 不会投递的路径才在此兜底。
+			p := req.Path
+			if !filepath.IsAbs(p) && workingDir != "" {
+				p = filepath.Join(workingDir, p)
+			}
+			if !fileWillReachOnOpenFile(registry, p) {
+				openByTool(req.Tool, p)
+			}
+			return
+		}
+		if req.Tool != "" {
+			openByTool(req.Tool, "")
 		}
 	})
 
@@ -183,8 +203,17 @@ func main() {
 		if initial.Disabled {
 			core.Warn("打开请求被拒: %s", initial.Reason)
 		}
-		if (initial.Path != "" || initial.Tool != "") && !initial.Disabled {
-			openByTool(initial.Tool, initial.Path)
+		if initial.Path != "" && !initial.Disabled {
+			// 文件参数由 MyGo 的 launchArgs→OnOpenFile 统一投递（见 OnOpenFile）；
+			// 这里再 openByTool 一次会让一次双击开出两个查看器窗口。
+			if !fileWillReachOnOpenFile(registry, initial.Path) {
+				openByTool(initial.Tool, initial.Path)
+			}
+			return
+		}
+		if initial.Tool != "" && !initial.Disabled {
+			// 无文件的纯工具入口（clipboard / --open=clipboard 等）不经 OnOpenFile。
+			openByTool(initial.Tool, "")
 			return
 		}
 		if autoStart {
@@ -625,6 +654,18 @@ func openByTool(toolID, path string) {
 		return
 	}
 	fn(path)
+}
+
+// fileWillReachOnOpenFile 判断 path 是否会经 MyGo 的 OnOpenFile 投递到本进程。
+// 口径与 mygo.fileArgs 一致：扩展名归某个已启用工具（对应 SetOpenFileExtensions），
+// 且是一个存在的普通文件。是则打开动作必须交给 OnOpenFile 独占，首启的 WhenReady
+// 与 OnSecondInstance 都不能重复开窗；否则（文件不存在 / 扩展名不接管）才由调用方兜底。
+func fileWillReachOnOpenFile(reg *tools.Registry, path string) bool {
+	if reg == nil || path == "" || !reg.CanOpen(path) {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 // pickByTool 按工具的扩展名弹文件选择框，选中后走 openByTool 同一链路。

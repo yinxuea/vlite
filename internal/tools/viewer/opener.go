@@ -4,6 +4,7 @@ package viewer
 import (
 	"math"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 
 	"github.com/egoist/mygo"
@@ -20,6 +21,99 @@ const viewerMinW, viewerMinH = 640, 480
 // viewerOpenCount 统计本进程打开过的查看器窗口；多开时按 (n%8)*24 级联偏移，
 // 第一次打开不偏移，绕回后不会无限飘出屏幕。
 var viewerOpenCount atomic.Uint64
+
+// viewerWindow 是「复用已有窗口」所需的窗口能力（*mygo.Window 满足）。
+type viewerWindow interface {
+	Show()
+	Focus()
+	Restore()
+	IsMinimized() bool
+}
+
+// viewerController 是「复用已有窗口」所需的控制器能力（*viewerui.Controller 满足）。
+type viewerController interface {
+	OpenPath(path string) error
+}
+
+// viewerSession 是一次开窗产生的窗口与控制器；used 记录最近使用顺序。
+type viewerSession struct {
+	win  viewerWindow
+	ctrl viewerController
+	used uint64
+}
+
+// viewerHost 管理经同一个 opener 打开的查看器窗口。
+// 多窗口模式各自独立；「只在一个窗口内打开」复用最近使用的那个窗口。
+type viewerHost struct {
+	mu       sync.Mutex
+	sessions []*viewerSession
+	seq      uint64
+}
+
+func (h *viewerHost) add(win viewerWindow, ctrl viewerController) *viewerSession {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.seq++
+	s := &viewerSession{win: win, ctrl: ctrl, used: h.seq}
+	h.sessions = append(h.sessions, s)
+	return s
+}
+
+func (h *viewerHost) remove(s *viewerSession) {
+	if s == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i, cur := range h.sessions {
+		if cur == s {
+			h.sessions = append(h.sessions[:i], h.sessions[i+1:]...)
+			return
+		}
+	}
+}
+
+// touch 把 s 标记为最近使用（开窗/聚焦/复用打开时调用）。
+func (h *viewerHost) touch(s *viewerSession) {
+	if s == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.seq++
+	s.used = h.seq
+}
+
+// mostRecent 返回当前仍存活的最近使用窗口；没有则返回 nil。
+func (h *viewerHost) mostRecent() *viewerSession {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var best *viewerSession
+	for _, s := range h.sessions {
+		if best == nil || s.used > best.used {
+			best = s
+		}
+	}
+	return best
+}
+
+// openInExisting 在已有查看器窗口内切换到 path 并置前。
+// 返回 false 表示当前没有可复用的窗口；调用方应新开窗口。
+func (h *viewerHost) openInExisting(path string) bool {
+	s := h.mostRecent()
+	if s == nil || s.ctrl == nil || s.win == nil {
+		return false
+	}
+	// OpenPath 自身会在校验失败时就地提示，并取消旧的后台解码；无论成败都不另开窗口。
+	_ = s.ctrl.OpenPath(path)
+	if s.win.IsMinimized() {
+		s.win.Restore()
+	}
+	s.win.Show()
+	s.win.Focus()
+	h.touch(s)
+	return true
+}
 
 // OpenerDeps 是宿主注入的副作用与配置，viewer 不认识底座。
 type OpenerDeps struct {
@@ -38,10 +132,20 @@ type OpenerDeps struct {
 // 再把 WIC 解码放到后台线程，完成后回主线程替换位图。用户点开到看见窗口的
 // 时间从「两次完整解码」降到「读文件头」，大图尤其明显。
 func NewOpener(deps OpenerDeps) tools.Opener {
+	host := &viewerHost{}
 	return func(path string) {
 		abs, err := filepath.Abs(path)
 		if err != nil {
 			abs = path
+		}
+
+		// 先读偏好：单窗口模式在已有查看器窗口时直接换图，不建新窗。
+		prefs := domain.DefaultPrefs()
+		if deps.ViewerPrefs != nil {
+			prefs = deps.ViewerPrefs()
+		}
+		if prefs.SingleWindow && host.openInExisting(abs) {
+			return
 		}
 
 		overrides := map[string]string{}
@@ -55,19 +159,21 @@ func NewOpener(deps OpenerDeps) tools.Opener {
 		c := viewerui.NewController(initial, nil, abs, keys)
 
 		// 注入查看器私有偏好与保存回调（界面带 / 滚轮分工 / 条高 / 窗口几何）。
-		prefs := domain.DefaultPrefs()
-		if deps.ViewerPrefs != nil {
-			prefs = deps.ViewerPrefs()
-		}
 		c.SetPrefs(prefs, deps.SavePrefs)
 
+		// geoKey 随当前显示的图片更新：单窗口复用换图或窗口内拖入新图后，
+		// 关闭窗口时把几何记到当前这张图上，而不是最初开窗的那张。
+		geoKey := tools.FileStateKey("images", abs)
 		var win *mygo.Window
 		c.SetCallbacks(func(p string) {
 			if deps.NoteOpened != nil {
 				deps.NoteOpened(p)
 			}
-			if p != "" && win != nil {
-				win.SetTitle(title(p))
+			if p != "" {
+				geoKey = tools.FileStateKey("images", p)
+				if win != nil {
+					win.SetTitle(title(p))
+				}
 			}
 		}, func(on bool) {
 			if win != nil {
@@ -80,7 +186,6 @@ func NewOpener(deps OpenerDeps) tools.Opener {
 		})
 
 		// 多屏几何记忆 + 初始几何：按图片比例/工作区夹取/多开级联计算开窗位置与尺寸。
-		geoKey := tools.FileStateKey("images", abs)
 		cascade := int((viewerOpenCount.Add(1) - 1) % window.CascadeWrap)
 		var restore func() (x, y, w, h int, ok bool)
 		if deps.RestoreGeometry != nil {
@@ -131,7 +236,12 @@ func NewOpener(deps OpenerDeps) tools.Opener {
 				deps.RememberGeometry(geoKey, x, y, ww, hh)
 			}
 		})
-		win.OnClosed(func() { c.Dispose() })
+		session := host.add(win, c)
+		win.OnFocus(func() { host.touch(session) })
+		win.OnClosed(func() {
+			host.remove(session)
+			c.Dispose()
+		})
 
 		// 后台解码的结果必须回主线程装配并请求重绘：MyGo 的 Signal/Bitmap 由 UI 线程
 		// 持有，而 mygo.RunOnMain 只执行回调、不会触发新帧；Window.Update 执行完 fn

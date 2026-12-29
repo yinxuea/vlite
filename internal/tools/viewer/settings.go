@@ -29,6 +29,12 @@ func Settings(cfg core.ConfigWithLegacy) []tools.SettingDef {
 
 	return []tools.SettingDef{
 		{
+			Key: "single_window", Label: "只在一个窗口内打开",
+			Desc: "开启后每次打开图片会复用已有的查看器窗口并替换当前图片；关闭则每次新开窗口。",
+			Kind: "toggle", Bool: p.SingleWindow,
+			OnBool: boolSetter(func(p *domain.ViewerPrefs, v bool) { p.SingleWindow = v }),
+		},
+		{
 			Key: "fit", Label: "默认适应窗口大小",
 			Desc: "新打开的图先按窗口显示，而不是 1:1。",
 			Kind: "toggle", Bool: p.Fit,

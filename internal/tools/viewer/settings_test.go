@@ -13,8 +13,8 @@ import (
 func TestSettingsSelfDescribeAndWriteBack(t *testing.T) {
 	cfg := core.DefaultConfig()
 	defs := Settings(cfg)
-	if len(defs) != 9 {
-		t.Fatalf("settings len = %d, want 9", len(defs))
+	if len(defs) != 10 {
+		t.Fatalf("settings len = %d, want 10", len(defs))
 	}
 	byKey := map[string]tools.SettingDef{}
 	for _, d := range defs {
@@ -48,6 +48,13 @@ func TestSettingsSelfDescribeAndWriteBack(t *testing.T) {
 	}
 
 	// 开关写回 tool_data["images"] 的对应字段。
+	byKey["single_window"].OnBool(&cfg, true)
+	if !domain.GetPrefs(cfg).SingleWindow {
+		t.Error("single_window toggle did not persist")
+	}
+	if domain.DefaultPrefs().SingleWindow {
+		t.Error("single_window should default to false (multi-window)")
+	}
 	byKey["fit"].OnBool(&cfg, false)
 	if domain.GetPrefs(cfg).Fit {
 		t.Error("fit toggle did not persist")
