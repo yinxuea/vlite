@@ -30,16 +30,28 @@ func (a *AppState) updateFooter() {
 			})
 			ui.Icon(iconChevron).Style(footerChevron)
 		})
-		ui.DynamicOn(func() bool { return updateInstallable(a.Update.Get()) }, func(ready bool) {
-			if !ready {
-				return
+		ui.DynamicOn(func() updateFooterAction { return sidebarUpdateAction(a.Update.Get()) }, func(act updateFooterAction) {
+			switch act {
+			case footerActionInstall:
+				ui.Button("重启更新").Label("重启并安装更新").Style(footerInstallBtn).OnClick(func() {
+					st := a.Update.Get()
+					if st.Staged != "" && a.onUpdateInstall != nil {
+						a.onUpdateInstall(st.Staged)
+					}
+				})
+			case footerActionDownload:
+				ui.Button("下载更新").Label("下载更新").Style(footerInstallBtn).OnClick(func() {
+					if a.onUpdateDownload != nil {
+						a.onUpdateDownload()
+					}
+				})
+			case footerActionRetryDownload:
+				ui.Button("重试下载").Label("重试下载更新").Style(footerInstallBtn).OnClick(func() {
+					if a.onUpdateDownload != nil {
+						a.onUpdateDownload()
+					}
+				})
 			}
-			ui.Button("重启更新").Label("重启并安装更新").Style(footerInstallBtn).OnClick(func() {
-				st := a.Update.Get()
-				if st.Staged != "" && a.onUpdateInstall != nil {
-					a.onUpdateInstall(st.Staged)
-				}
-			})
 		})
 	})
 }

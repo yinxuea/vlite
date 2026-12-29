@@ -129,6 +129,34 @@ func TestSidebarUpdateToneAndInstallable(t *testing.T) {
 	}
 }
 
+func TestSidebarUpdateAction(t *testing.T) {
+	info := UpdateInfo{Tag: "v0.2.0", Available: true}
+	cases := []struct {
+		name string
+		st   UpdateState
+		want updateFooterAction
+	}{
+		{"idle", UpdateState{Phase: UpdateIdle}, footerActionNone},
+		{"checking", UpdateState{Phase: UpdateChecking}, footerActionNone},
+		{"up to date", UpdateState{Phase: UpdateUpToDate}, footerActionNone},
+		{"available", UpdateState{Phase: UpdateAvailable, Info: info}, footerActionDownload},
+		{"downloading", UpdateState{Phase: UpdateDownloading, Info: info}, footerActionNone},
+		{"downloaded", UpdateState{Phase: UpdateDownloaded, Info: info, Staged: "x"}, footerActionInstall},
+		{"downloaded without staged", UpdateState{Phase: UpdateDownloaded, Info: info}, footerActionNone},
+		{"install failed with staged", UpdateState{Phase: UpdateError, Info: info, Staged: "x"}, footerActionInstall},
+		{"download failed without staged", UpdateState{Phase: UpdateError, Info: info}, footerActionRetryDownload},
+		{"check failed", UpdateState{Phase: UpdateError}, footerActionNone},
+		{"installing", UpdateState{Phase: UpdateInstalling, Info: info, Staged: "x"}, footerActionNone},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := sidebarUpdateAction(c.st); got != c.want {
+				t.Errorf("sidebarUpdateAction = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
 // 侧栏左下角：状态文案/按钮随更新状态变化；整卡点击进入设置页更新分区；
 // 下载完成后可直接从侧栏点「重启更新」。
 func TestSidebarUpdateFooter(t *testing.T) {
@@ -163,6 +191,15 @@ func TestSidebarUpdateFooter(t *testing.T) {
 	if !tt.HasText("发现新版本 v0.2.0") {
 		t.Errorf("available footer status missing: %q", tt.Texts())
 	}
+	if !tt.HasExactText("下载更新") {
+		t.Errorf("download shortcut should appear in footer when update is available: %q", tt.Texts())
+	}
+	if err := tt.Click("下载更新"); err != nil {
+		t.Fatalf("click footer download: %v", err)
+	}
+	if downloaded != 1 {
+		t.Errorf("footer download = %d, want 1", downloaded)
+	}
 	if tt.HasExactText("重启更新") {
 		t.Errorf("restart button should not appear before download completes: %q", tt.Texts())
 	}
@@ -192,6 +229,18 @@ func TestSidebarUpdateFooter(t *testing.T) {
 	if !tt.HasExactText("更新失败") || !tt.HasExactText("重启更新") {
 		t.Errorf("failed install footer state missing: %q", tt.Texts())
 	}
+	// 下载失败且无暂存包：额度/网络问题后可直接重试下载。
+	a.SetUpdateState(UpdateState{Phase: UpdateError, Info: info, Err: "下载更新失败：HTTP 500"})
+	tt.Frame()
+	if !tt.HasExactText("更新失败") || !tt.HasExactText("重试下载") {
+		t.Errorf("failed download footer state missing: %q", tt.Texts())
+	}
+	if err := tt.Click("重试下载"); err != nil {
+		t.Fatalf("click footer retry download: %v", err)
+	}
+	if downloaded != 2 {
+		t.Errorf("footer retry download = %d, want 2", downloaded)
+	}
 	// 安装中不再显示重启按钮，避免重复触发。
 	a.SetUpdateState(UpdateState{Phase: UpdateInstalling, Info: info, Staged: staged})
 	tt.Frame()
@@ -205,7 +254,6 @@ func TestSidebarUpdateFooter(t *testing.T) {
 		t.Errorf("up-to-date footer state wrong: %q", tt.Texts())
 	}
 	_ = checked
-	_ = downloaded
 }
 
 // 200px 侧栏内：状态文案与「重启更新」按钮不能溢出侧栏，也不能互相重叠。
@@ -222,6 +270,17 @@ func TestSidebarUpdateFooterFits(t *testing.T) {
 	}
 	if status.X < 0 || status.X+status.W > 200.5 {
 		t.Errorf("footer status overflows sidebar: %+v", status)
+	}
+	download, ok := tt.Find("下载更新")
+	if !ok {
+		t.Fatal("footer download button not laid out")
+	}
+	if download.X < 0 || download.X+download.W > 200.5 {
+		t.Errorf("footer download button overflows sidebar: %+v", download)
+	}
+	if status.X < download.X+download.W && download.X < status.X+status.W &&
+		status.Y < download.Y+download.H && download.Y < status.Y+status.H {
+		t.Errorf("footer status and download button overlap: status=%+v download=%+v", status, download)
 	}
 	version, ok := tt.Find(core.DisplayVersion())
 	if !ok {

@@ -102,6 +102,30 @@ func updateInstallable(st UpdateState) bool {
 	return st.Phase == UpdateDownloaded || st.Phase == UpdateError
 }
 
+type updateFooterAction int
+
+const (
+	footerActionNone updateFooterAction = iota
+	footerActionDownload
+	footerActionRetryDownload
+	footerActionInstall
+)
+
+// sidebarUpdateAction 决定左下角卡片下方显示哪个快捷动作：有暂存包装最新/重试安装；
+// 已发现新版本可下载；下载失败（无暂存包）可重试下载；其他状态不给按钮，点击卡片去设置页。
+func sidebarUpdateAction(st UpdateState) updateFooterAction {
+	switch {
+	case updateInstallable(st):
+		return footerActionInstall
+	case st.Phase == UpdateAvailable:
+		return footerActionDownload
+	case st.Phase == UpdateError && st.Info.Available:
+		return footerActionRetryDownload
+	default:
+		return footerActionNone
+	}
+}
+
 // updateActionKey 是更新分区动作按钮的重建 key（阶段 + 是否已有暂存包 + 远端是否可用）。
 type updateActionKey struct {
 	Phase     UpdatePhase
