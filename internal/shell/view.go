@@ -1092,7 +1092,7 @@ func extRow(exts []string) {
 	})
 }
 
-// settings 渲染外观 / 启动 / 主界面快捷键 / 维护 / 关于分区，全部使用 Fluent 设置行与开关。
+// settings 渲染外观 / 窗口 / 启动 / 更新 / 主界面快捷键 / 维护 / 关于分区，全部使用 Fluent 设置行与开关。
 // 各工具自己的设置（如图片查看器的偏好）在对应工具页的「设置」页签里，不进系统设置。
 func (a *AppState) settings() {
 	ui.Column().Style(s.Of(s.Gap(20))).Children(func() {
@@ -1108,6 +1108,13 @@ func (a *AppState) settings() {
 					})
 					a.themeToggle()
 				})
+			})
+		})
+
+		ui.Column().Style(s.Of(s.Gap(8))).Children(func() {
+			ui.Text("窗口").Style(sectionTitleStyle)
+			ui.Column().Style(settingsCardStyle).Children(func() {
+				a.switchRow("close_to_tray", "关闭主窗口时隐藏到托盘", "开启：点主窗口的关闭按钮会隐藏到托盘继续运行；关闭：点关闭按钮直接退出 VLite（托盘与剪贴板后台监听一并退出）。", a.cfg.CloseToTray)
 			})
 		})
 

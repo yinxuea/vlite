@@ -36,6 +36,7 @@ type Config struct {
 	CheckAssociations   bool                       `json:"check_associations"`
 	AggressiveDefault   bool                       `json:"aggressive_default"`
 	CheckUpdates        bool                       `json:"check_updates"`
+	CloseToTray         bool                       `json:"close_to_tray"`
 	AssociationsClaimed bool                       `json:"associations_claimed"`
 	WindowPos           *[2]float64                `json:"window_pos"`
 	LastPage            string                     `json:"last_page"`
@@ -61,6 +62,7 @@ func DefaultConfig() ConfigWithLegacy {
 			CheckAssociations:   true,
 			AggressiveDefault:   true,
 			CheckUpdates:        true,
+			CloseToTray:         true,
 			AssociationsClaimed: false,
 			WindowPos:           nil,
 			LastPage:            "dashboard",
@@ -76,7 +78,7 @@ func DefaultConfig() ConfigWithLegacy {
 // knownKeys 是 Config 的 JSON 键集合。UnmarshalJSON 用它把未知键分离进 Legacy。
 var knownKeys = map[string]bool{
 	"recent_files": true, "recent_limit": true, "check_associations": true,
-	"aggressive_default": true, "check_updates": true, "associations_claimed": true, "window_pos": true,
+	"aggressive_default": true, "check_updates": true, "close_to_tray": true, "associations_claimed": true, "window_pos": true,
 	"last_page": true, "shortcut_overrides": true, "assoc_backup": true,
 	"theme": true, "tool_data": true,
 }
@@ -138,6 +140,7 @@ func (c ConfigWithLegacy) MarshalJSON() ([]byte, error) {
 	writeField(&buf, enc, "check_associations", c.CheckAssociations, true)
 	writeField(&buf, enc, "aggressive_default", c.AggressiveDefault, true)
 	writeField(&buf, enc, "check_updates", c.CheckUpdates, true)
+	writeField(&buf, enc, "close_to_tray", c.CloseToTray, true)
 	writeField(&buf, enc, "associations_claimed", c.AssociationsClaimed, true)
 	writeField(&buf, enc, "window_pos", c.WindowPos, true)
 	writeField(&buf, enc, "last_page", c.LastPage, true)

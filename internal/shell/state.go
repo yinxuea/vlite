@@ -214,7 +214,7 @@ func SetTheme(cfg core.ConfigWithLegacy, theme core.ThemeKind) core.ConfigWithLe
 	return cfg
 }
 
-// SetToggle 设置宿主启动开关（check_associations / aggressive_default / check_updates）。
+// SetToggle 设置宿主开关（check_associations / aggressive_default / check_updates / close_to_tray）。
 func SetToggle(cfg core.ConfigWithLegacy, key string, on bool) core.ConfigWithLegacy {
 	switch key {
 	case "check_associations":
@@ -223,6 +223,8 @@ func SetToggle(cfg core.ConfigWithLegacy, key string, on bool) core.ConfigWithLe
 		cfg.AggressiveDefault = on
 	case "check_updates":
 		cfg.CheckUpdates = on
+	case "close_to_tray":
+		cfg.CloseToTray = on
 	}
 	return cfg
 }
@@ -236,6 +238,8 @@ func ToggleValue(cfg core.ConfigWithLegacy, key string) bool {
 		return cfg.AggressiveDefault
 	case "check_updates":
 		return cfg.CheckUpdates
+	case "close_to_tray":
+		return cfg.CloseToTray
 	}
 	return false
 }

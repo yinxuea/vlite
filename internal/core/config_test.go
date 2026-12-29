@@ -18,6 +18,7 @@ func TestConfigByteLevelSerialization(t *testing.T) {
   "check_associations": true,
   "aggressive_default": true,
   "check_updates": true,
+  "close_to_tray": true,
   "associations_claimed": false,
   "window_pos": null,
   "last_page": "dashboard",
@@ -182,6 +183,7 @@ func TestRoundtripKeepsEveryField(t *testing.T) {
 	c.CheckAssociations = false
 	c.AggressiveDefault = false
 	c.CheckUpdates = false
+	c.CloseToTray = false
 	c.AssociationsClaimed = true
 	pos := [2]float64{12.5, -3.25}
 	c.WindowPos = &pos

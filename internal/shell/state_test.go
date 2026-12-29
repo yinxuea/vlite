@@ -97,6 +97,11 @@ func TestThemeToggleAndReset(t *testing.T) {
 	if !ToggleValue(cfg, "check_updates") {
 		t.Error("check_updates toggle not set")
 	}
+	cfg.CloseToTray = false
+	cfg = SetToggle(cfg, "close_to_tray", true)
+	if !ToggleValue(cfg, "close_to_tray") {
+		t.Error("close_to_tray toggle not set")
+	}
 
 	cfg.ShortcutOverrides = map[string]string{"images.next": "j"}
 	cfg = Reset(cfg, ResetShortcuts)

@@ -88,20 +88,26 @@ func TestTrayIconIsDecodableAndTraySized(t *testing.T) {
 	}
 }
 
-func TestShouldHideShellOnClose(t *testing.T) {
+func TestShellCloseAction(t *testing.T) {
 	cases := []struct {
-		name      string
-		quitting  bool
-		trayReady bool
-		want      bool
+		name        string
+		quitting    bool
+		trayReady   bool
+		closeToTray bool
+		wantHide    bool
+		wantQuit    bool
 	}{
-		{"点关闭且托盘可用", false, true, true},
-		{"退出流程不拦截", true, true, false},
-		{"托盘不可用时按普通关闭", false, false, false},
+		{"默认：托盘可用时隐藏", false, true, true, true, false},
+		{"设置直接关闭：退出应用", false, true, false, false, true},
+		{"退出流程不拦截", true, true, true, false, false},
+		{"退出流程且设置为直接关闭也不重复触发", true, true, false, false, false},
+		{"托盘不可用时隐藏设置不生效，直接退出", false, false, true, false, true},
+		{"托盘不可用且设置为直接关闭，退出", false, false, false, false, true},
 	}
 	for _, tc := range cases {
-		if got := shouldHideShellOnClose(tc.quitting, tc.trayReady); got != tc.want {
-			t.Errorf("%s: shouldHideShellOnClose = %v, want %v", tc.name, got, tc.want)
+		hide, quit := shellCloseAction(tc.quitting, tc.trayReady, tc.closeToTray)
+		if hide != tc.wantHide || quit != tc.wantQuit {
+			t.Errorf("%s: shellCloseAction = (hide=%v, quit=%v), want (hide=%v, quit=%v)", tc.name, hide, quit, tc.wantHide, tc.wantQuit)
 		}
 	}
 }

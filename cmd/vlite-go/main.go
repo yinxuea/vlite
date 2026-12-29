@@ -174,6 +174,9 @@ func main() {
 	initial := tools.ParseOpenArgsWith(registry, os.Args[1:])
 
 	mygo.App.OnOpenFile(func(path string) {
+		// 桌面/资源管理器点文件打开：若主窗口正最小化或隐藏在托盘，先恢复并置前主窗口，
+		// 再打开查看器。窗口本来就可见时不动它，避免每次双击图片都把底座顶到最前。
+		restoreShellForExternalOpen()
 		t, ok := registry.ByExtension(path)
 		if !ok {
 			core.Warn("没有已启用工具能打开 %s", path)
@@ -197,6 +200,7 @@ func main() {
 				p = filepath.Join(workingDir, p)
 			}
 			if !fileWillReachOnOpenFile(registry, p) {
+				restoreShellForExternalOpen()
 				openByTool(req.Tool, p)
 			}
 			return
@@ -254,8 +258,7 @@ func main() {
 // showShellWindow 打开或激活底座窗口（托盘入口与启动期共用）。
 func showShellWindow() {
 	if shellWindow != nil {
-		shellWindow.Show()
-		shellWindow.Focus()
+		activateShellWindow(shellWindow)
 		return
 	}
 	// 多屏几何记忆：用我们自己的 geometry.json 记录关闭时所在屏幕与位置；
@@ -285,14 +288,62 @@ func showShellWindow() {
 	// 几何必须在 OnClose（窗口仍活着）记录；OnClosed 时读 Position 会得到 0,0。
 	shellWin.OnClose(func(e *mygo.CloseEvent) {
 		geo.Remember("vlite-shell", shellWin)
-		if shouldHideShellOnClose(quitting, trayInstance != nil) {
+		closeToTray := true
+		if shellState != nil {
+			closeToTray = shellState.Config().CloseToTray
+		}
+		hide, quit := shellCloseAction(quitting, trayInstance != nil, closeToTray)
+		if hide {
 			e.PreventDefault()
 			shellWin.Hide()
 			core.Info("底座窗口已隐藏到系统托盘")
 			notifyTrayHint()
+			return
+		}
+		if quit {
+			// 用户把「关闭主窗口」设为直接退出：窗口先正常关闭，再走完整退出流程（保存配置/退托盘/停后台监听）。
+			core.Info("关闭主窗口：按设置直接退出 VLite")
+			mygo.App.Quit()
 		}
 	})
 	shellWin.OnClosed(func() { shellWindow = nil })
+}
+
+// shellWindowState 是恢复/激活主窗口所需的最小窗口能力（*mygo.Window 满足，测试可用假窗口）。
+type shellWindowState interface {
+	IsMinimized() bool
+	Restore()
+	Show()
+	Focus()
+}
+
+// activateShellWindow 恢复并置前已有主窗口：最小化时先 Restore，否则直接 Show + Focus。
+func activateShellWindow(w shellWindowState) {
+	if w == nil {
+		return
+	}
+	if w.IsMinimized() {
+		w.Restore()
+	}
+	w.Show()
+	w.Focus()
+}
+
+// shellNeedsActivation 报告主窗口是否需要被恢复/置前：最小化或已隐藏到托盘。
+func shellNeedsActivation(minimized, visible bool) bool {
+	return minimized || !visible
+}
+
+// restoreShellForExternalOpen 在外部文件打开请求到达时，把最小化/隐藏在托盘的主窗口恢复显示。
+// 主窗口不存在（开机静默启动只挂托盘、尚未创建底座窗口）时不创建它，只照常打开查看器。
+func restoreShellForExternalOpen() {
+	if shellWindow == nil {
+		return
+	}
+	if shellNeedsActivation(shellWindow.IsMinimized(), shellWindow.IsVisible()) {
+		core.Info("外部文件打开：恢复并显示 VLite 主窗口")
+		showShellWindow()
+	}
 }
 
 // showShellPage 打开/激活底座窗口并切到指定页面（托盘菜单入口）。

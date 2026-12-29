@@ -311,6 +311,27 @@ func TestSidebarUpdateFooterFits(t *testing.T) {
 	}
 }
 
+// 设置页「窗口」分区：默认关闭主窗口隐藏到托盘；点开关可改为直接退出并立即落盘。
+func TestSettingsCloseToTraySwitch(t *testing.T) {
+	a := NewAppState(core.DefaultConfig(), tools.BuiltinRegistry(), nil, nil, nil)
+	tt := ui.NewTester(View(a), 1040, 1000)
+	if err := tt.Click("设置"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("关闭主窗口时隐藏到托盘") {
+		t.Fatalf("close-to-tray setting missing: %q", tt.Texts())
+	}
+	if !a.Config().CloseToTray {
+		t.Fatal("close_to_tray should default to true (hide to tray)")
+	}
+	if err := tt.Click("关闭主窗口时隐藏到托盘"); err != nil {
+		t.Fatalf("click close-to-tray switch: %v", err)
+	}
+	if a.Config().CloseToTray {
+		t.Error("clicking the switch should turn close_to_tray off (direct close)")
+	}
+}
+
 // 设置页更新分区：按钮随状态机切换，回调接到宿主；进度/状态文本随信号刷新。
 func TestSettingsUpdateSection(t *testing.T) {
 	var checked, downloaded, installed int

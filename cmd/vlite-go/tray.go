@@ -201,9 +201,16 @@ func syncTrayPauseLabel() {
 	}
 }
 
-// shouldHideShellOnClose 判断底座窗口的关闭请求是否应转为隐藏到托盘。
-func shouldHideShellOnClose(quitting, trayReady bool) bool {
-	return !quitting && trayReady
+// shellCloseAction 决定用户点主窗口关闭按钮时的动作：隐藏到托盘，还是直接退出应用。
+// 退出流程已在进行中（quitting）时两者都不需要；托盘不可用时无法隐藏，也直接退出。
+func shellCloseAction(quitting, trayReady, closeToTray bool) (hide, quit bool) {
+	if quitting {
+		return false, false
+	}
+	if trayReady && closeToTray {
+		return true, false
+	}
+	return false, true
 }
 
 var trayHintOnce sync.Once
