@@ -3,6 +3,13 @@
 本文件记录各发布版本的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [v0.1.5] - 2026-12-29
+
+- **自动更新**：设置页新增「更新」分区，基于 GitHub 公开仓库 `yinxuea/vlite` 的 Releases 检查版本、下载绿色包并校验 SHA-256（优先 API `digest`，缺失回退 `SHA256SUMS.txt`）、一键「重启并安装」；更新助手带一次性令牌，等待旧进程退出后替换 exe 并重启，创建进程失败时回滚旧版本；启动时自动检查默认开启（配置 `check_updates`），只提示、不自动下载或安装
+- **发布资产**：Release 流水线额外生成并上传 `SHA256SUMS.txt`，zip 命名保持 `vlite-<tag>-x86_64-windows.zip`
+- **单实例与查看器**：固定 MyGo 应用名与 `MyGoIdentifier` 统一单实例锁，修复首启 / 二次启动重复开窗；图片查看器新增「只在一个窗口内打开」（默认多窗口，开启后复用最近使用的窗口，窗口几何随当前图片记忆）
+- **修复**：文件关联「在资源管理器中显示」的兜底 `os.StartProcess` 传 nil `ProcAttr` 在 Windows 上 panic 的问题
+
 ## [v0.1.4] - 2026-12-28
 
 - **AVIF 支持**：新增第 10 种图片格式 `.avif`，WIC 有解码器时直解，缺失时由纯 Go `gav1d` 兜底（32MP 像素预算、AutoRotate 朝向、缩略图与高清 ROI 全链路），同步 `mygo.json` / 文件关联 / 文件头嗅探与 `ispe` 尺寸解析；端到端测试覆盖编解码、ROI 与损坏文件

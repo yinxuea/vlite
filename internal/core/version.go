@@ -2,7 +2,7 @@ package core
 
 // Version 是 VLite 的语义化版本号，也是全仓库版本号的唯一来源。
 // mygo.json 的 version 必须与它一致（cmd/vlite-go/version_test.go 守卫）。
-const Version = "0.1.4"
+const Version = "0.1.5"
 
 // BuildTag 是同一 SemVer 下的迭代序号，每批功能递增（1、2、3…），用于定位当前构建。
 const BuildTag = "1"
