@@ -23,8 +23,8 @@ if (-not (Test-Path $ico)) { throw "Icon not found: $ico (run scripts/gen_icon.p
 $match = Select-String -Path $verFile -Pattern 'const Version\s*=\s*"([^"]+)"'
 if (-not $match) { throw "Cannot read version from $verFile" }
 $ver = $match.Matches[0].Groups[1].Value
-# FILEVERSION 与 manifest 的版本号必须是纯数字：去掉 -N 热修复后缀或 -beta 预发布后缀；
-# 字符串版本（FileVersion/ProductVersion）仍保留完整版本号。
+# FILEVERSION and the manifest version must be numeric: strip the -N hotfix / -beta prerelease
+# suffix; the FileVersion/ProductVersion strings keep the full version.
 $verCore = ($ver -split '-')[0]
 $parts = $verCore.Split('.')
 while ($parts.Count -lt 4) { $parts += "0" }

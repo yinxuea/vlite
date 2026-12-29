@@ -13,7 +13,7 @@ VLite 是 Windows 图片 / 视频查看器工具底座，主线 **Go + MyGo**（
 **界面语言**：Windows 11 Fluent（WinUI 风格）——Mica 标题栏、32px 自绘标题栏 + 系统原生窗口按钮、
 200px 可折叠侧栏、WinUI 中性色阶、4px 圆角、系统强调色。改 UI 前必读技能 `vlite-fluent-ui`（见第 5 节）。
 
-**当前版本**：`v0.1.4`。唯一来源 `internal/core/version.go` 的 `core.Version` 与 `mygo.json` 的 `version`
+**当前版本**：`v0.1.5-2`。唯一来源 `internal/core/version.go` 的 `core.Version` 与 `mygo.json` 的 `version`
 （两处必须一致，`cmd/vlite-go/version_test.go` 守卫）。未发布改动不提前改版本号。
 
 ## 2. 加新功能的入口（垂直切片）
