@@ -63,6 +63,195 @@ func TestUpdateProgress(t *testing.T) {
 	}
 }
 
+func TestSidebarUpdateLabel(t *testing.T) {
+	info := UpdateInfo{Tag: "v0.2.0", Available: true}
+	cases := []struct {
+		name string
+		st   UpdateState
+		want string
+	}{
+		{"idle", UpdateState{Phase: UpdateIdle}, "尚未检查更新"},
+		{"checking", UpdateState{Phase: UpdateChecking}, "正在检查更新…"},
+		{"up to date", UpdateState{Phase: UpdateUpToDate}, "已是最新版本"},
+		{"available", UpdateState{Phase: UpdateAvailable, Info: info}, "发现新版本 v0.2.0"},
+		{"available without tag", UpdateState{Phase: UpdateAvailable}, "发现新版本"},
+		{"downloading known total", UpdateState{Phase: UpdateDownloading, Info: info, Done: 5, Total: 10}, "正在下载更新 50%"},
+		{"downloading unknown total", UpdateState{Phase: UpdateDownloading, Info: info}, "正在下载更新…"},
+		{"downloaded", UpdateState{Phase: UpdateDownloaded, Info: info, Staged: "x"}, "更新已就绪"},
+		{"installing", UpdateState{Phase: UpdateInstalling, Info: info}, "正在重启更新…"},
+		{"error", UpdateState{Phase: UpdateError, Info: info}, "更新失败"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := sidebarUpdateLabel(tc.st); got != tc.want {
+				t.Errorf("sidebarUpdateLabel = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSidebarUpdateToneAndInstallable(t *testing.T) {
+	toneCases := []struct {
+		st   UpdateState
+		want updateTone
+	}{
+		{UpdateState{Phase: UpdateIdle}, updateToneNeutral},
+		{UpdateState{Phase: UpdateChecking}, updateToneNeutral},
+		{UpdateState{Phase: UpdateUpToDate}, updateToneSuccess},
+		{UpdateState{Phase: UpdateAvailable}, updateToneAccent},
+		{UpdateState{Phase: UpdateDownloading}, updateToneAccent},
+		{UpdateState{Phase: UpdateDownloaded}, updateToneAccent},
+		{UpdateState{Phase: UpdateInstalling}, updateToneAccent},
+		{UpdateState{Phase: UpdateError}, updateToneDanger},
+	}
+	for _, c := range toneCases {
+		if got := sidebarUpdateTone(c.st); got != c.want {
+			t.Errorf("sidebarUpdateTone(%s) = %v, want %v", c.st.Phase, got, c.want)
+		}
+	}
+	installable := []struct {
+		st   UpdateState
+		want bool
+	}{
+		{UpdateState{Phase: UpdateIdle}, false},
+		{UpdateState{Phase: UpdateAvailable}, false},
+		{UpdateState{Phase: UpdateDownloading, Staged: "x"}, false},
+		{UpdateState{Phase: UpdateDownloaded}, false}, // 没有暂存路径不算就绪
+		{UpdateState{Phase: UpdateDownloaded, Staged: "x"}, true},
+		{UpdateState{Phase: UpdateError, Staged: "x"}, true},
+		{UpdateState{Phase: UpdateError}, false},
+		{UpdateState{Phase: UpdateInstalling, Staged: "x"}, false},
+	}
+	for _, c := range installable {
+		if got := updateInstallable(c.st); got != c.want {
+			t.Errorf("updateInstallable(%s, staged=%q) = %v, want %v", c.st.Phase, c.st.Staged, got, c.want)
+		}
+	}
+}
+
+// 侧栏左下角：状态文案/按钮随更新状态变化；整卡点击进入设置页更新分区；
+// 下载完成后可直接从侧栏点「重启更新」。
+func TestSidebarUpdateFooter(t *testing.T) {
+	var checked, downloaded, installed int
+	var installedPath string
+	a := NewAppState(core.DefaultConfig(), tools.BuiltinRegistry(), nil, nil, nil)
+	a.SetUpdateHandler(
+		func() { checked++ },
+		func() { downloaded++ },
+		func(staged string) { installed++; installedPath = staged },
+	)
+	tt := ui.NewTester(View(a), 1040, 720)
+
+	if !tt.HasText("尚未检查更新") {
+		t.Errorf("idle footer status missing: %q", tt.Texts())
+	}
+	if !tt.HasText(core.DisplayVersion()) {
+		t.Errorf("footer version missing: %q", tt.Texts())
+	}
+	// 点击整张卡片：从工作台跳到设置页（更新分区在页面上部）。
+	if err := tt.Click("查看更新"); err != nil {
+		t.Fatalf("click footer card: %v", err)
+	}
+	if a.Page.Get() != PageSettings {
+		t.Fatalf("page = %v, want settings", a.Page.Get())
+	}
+
+	info := UpdateInfo{Tag: "v0.2.0", Available: true}
+	a.SetPage(PageDashboard)
+	a.SetUpdateState(UpdateState{Phase: UpdateAvailable, Info: info})
+	tt.Frame()
+	if !tt.HasText("发现新版本 v0.2.0") {
+		t.Errorf("available footer status missing: %q", tt.Texts())
+	}
+	if tt.HasExactText("重启更新") {
+		t.Errorf("restart button should not appear before download completes: %q", tt.Texts())
+	}
+
+	a.SetUpdateState(UpdateState{Phase: UpdateDownloading, Info: info, Done: 5 << 20, Total: 10 << 20})
+	tt.Frame()
+	if !tt.HasText("正在下载更新 50%") {
+		t.Errorf("downloading footer status missing: %q", tt.Texts())
+	}
+
+	staged := `C:\Users\me\AppData\Local\Temp\VLite-updates\v0.2.0\vlite.exe`
+	a.SetUpdateState(UpdateState{Phase: UpdateDownloaded, Info: info, Staged: staged, Done: 10 << 20, Total: 10 << 20})
+	tt.Frame()
+	if !tt.HasExactText("更新已就绪") || !tt.HasExactText("重启更新") {
+		t.Errorf("ready footer state missing: %q", tt.Texts())
+	}
+	if err := tt.Click("重启更新"); err != nil {
+		t.Fatalf("click footer restart: %v", err)
+	}
+	if installed != 1 || installedPath != staged {
+		t.Errorf("footer restart = %d, path %q; want 1, %q", installed, installedPath, staged)
+	}
+
+	// 安装失败但暂存包还在：侧栏仍给「重启更新」，状态是失败。
+	a.SetUpdateState(UpdateState{Phase: UpdateError, Info: info, Staged: staged, Err: "当前程序所在目录不可写"})
+	tt.Frame()
+	if !tt.HasExactText("更新失败") || !tt.HasExactText("重启更新") {
+		t.Errorf("failed install footer state missing: %q", tt.Texts())
+	}
+	// 安装中不再显示重启按钮，避免重复触发。
+	a.SetUpdateState(UpdateState{Phase: UpdateInstalling, Info: info, Staged: staged})
+	tt.Frame()
+	if tt.HasExactText("重启更新") {
+		t.Errorf("restart button should be hidden while installing: %q", tt.Texts())
+	}
+	// 最新版本：显示已是最新，无重启按钮。
+	a.SetUpdateState(UpdateState{Phase: UpdateUpToDate})
+	tt.Frame()
+	if !tt.HasExactText("已是最新版本") || tt.HasExactText("重启更新") {
+		t.Errorf("up-to-date footer state wrong: %q", tt.Texts())
+	}
+	_ = checked
+	_ = downloaded
+}
+
+// 200px 侧栏内：状态文案与「重启更新」按钮不能溢出侧栏，也不能互相重叠。
+func TestSidebarUpdateFooterFits(t *testing.T) {
+	a := NewAppState(core.DefaultConfig(), tools.BuiltinRegistry(), nil, nil, nil)
+	info := UpdateInfo{Tag: "v0.2.0", Available: true}
+	tt := ui.NewTester(View(a), 1040, 720)
+
+	a.SetUpdateState(UpdateState{Phase: UpdateAvailable, Info: info})
+	tt.Frame()
+	status, ok := tt.Find("发现新版本 v0.2.0")
+	if !ok {
+		t.Fatal("available footer status not laid out")
+	}
+	if status.X < 0 || status.X+status.W > 200.5 {
+		t.Errorf("footer status overflows sidebar: %+v", status)
+	}
+	version, ok := tt.Find(core.DisplayVersion())
+	if !ok {
+		t.Fatal("footer version not laid out")
+	}
+	if version.X < 0 || version.X+version.W > 200.5 {
+		t.Errorf("footer version overflows sidebar: %+v", version)
+	}
+
+	a.SetUpdateState(UpdateState{Phase: UpdateDownloaded, Info: info, Staged: `C:\x\vlite.exe`})
+	tt.Frame()
+	ready, ok := tt.Find("更新已就绪")
+	if !ok {
+		t.Fatal("ready footer status not laid out")
+	}
+	restart, ok := tt.Find("重启更新")
+	if !ok {
+		t.Fatal("footer restart button not laid out")
+	}
+	for name, r := range map[string]ui.Rect{"ready": ready, "restart": restart} {
+		if r.X < 0 || r.X+r.W > 200.5 {
+			t.Errorf("%s overflows sidebar: %+v", name, r)
+		}
+	}
+	if ready.X < restart.X+restart.W && restart.X < ready.X+ready.W &&
+		ready.Y < restart.Y+restart.H && restart.Y < ready.Y+ready.H {
+		t.Errorf("footer status and restart button overlap: ready=%+v restart=%+v", ready, restart)
+	}
+}
+
 // 设置页更新分区：按钮随状态机切换，回调接到宿主；进度/状态文本随信号刷新。
 func TestSettingsUpdateSection(t *testing.T) {
 	var checked, downloaded, installed int
@@ -108,7 +297,7 @@ func TestSettingsUpdateSection(t *testing.T) {
 	if !tt.HasText("正在下载 v0.2.0… 50%（5.0 MB / 10.0 MB）") {
 		t.Errorf("downloading status missing: %q", tt.Texts())
 	}
-	if tt.HasText("下载更新") {
+	if tt.HasExactText("下载更新") {
 		t.Errorf("download button should be gone while downloading: %q", tt.Texts())
 	}
 

@@ -42,6 +42,66 @@ type UpdateState struct {
 	Err    string
 }
 
+// updateTone 是侧栏底部更新状态点的语义色调（具体颜色由视图映射到 Fluent 令牌）。
+type updateTone int
+
+const (
+	updateToneNeutral updateTone = iota
+	updateToneAccent
+	updateToneSuccess
+	updateToneDanger
+)
+
+// sidebarUpdateLabel 是左侧栏底部更新入口的短状态文案：始终能一眼看出当前是否最新、
+// 有没有发现新版本、是否在下载/可安装/失败。
+func sidebarUpdateLabel(st UpdateState) string {
+	switch st.Phase {
+	case UpdateChecking:
+		return "正在检查更新…"
+	case UpdateUpToDate:
+		return "已是最新版本"
+	case UpdateAvailable:
+		if st.Info.Tag != "" {
+			return "发现新版本 " + st.Info.Tag
+		}
+		return "发现新版本"
+	case UpdateDownloading:
+		if st.Total > 0 {
+			return fmt.Sprintf("正在下载更新 %s", updatePercentText(UpdateProgress(st)))
+		}
+		return "正在下载更新…"
+	case UpdateDownloaded:
+		return "更新已就绪"
+	case UpdateInstalling:
+		return "正在重启更新…"
+	case UpdateError:
+		return "更新失败"
+	default:
+		return "尚未检查更新"
+	}
+}
+
+func sidebarUpdateTone(st UpdateState) updateTone {
+	switch st.Phase {
+	case UpdateAvailable, UpdateDownloading, UpdateDownloaded, UpdateInstalling:
+		return updateToneAccent
+	case UpdateUpToDate:
+		return updateToneSuccess
+	case UpdateError:
+		return updateToneDanger
+	default:
+		return updateToneNeutral
+	}
+}
+
+// updateInstallable 报告是否应提供「重启更新」入口：下载完成，或安装失败但仍保留暂存包。
+func updateInstallable(st UpdateState) bool {
+	if st.Staged == "" {
+		return false
+	}
+	return st.Phase == UpdateDownloaded || st.Phase == UpdateError
+}
+
 // updateActionKey 是更新分区动作按钮的重建 key（阶段 + 是否已有暂存包 + 远端是否可用）。
 type updateActionKey struct {
 	Phase     UpdatePhase

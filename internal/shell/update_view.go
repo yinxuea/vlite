@@ -7,6 +7,63 @@ import (
 	"github.com/yinxuea/vlite-go/internal/core"
 )
 
+// updateFooter 渲染左侧栏左下角的更新入口：
+//
+//	状态点 + 短状态（已是最新版本 / 发现新版本 v… / 正在下载更新 50% / 更新已就绪 / 更新失败）
+//	+ 第二行 VLite 与当前版本；整张卡片可点击，跳到设置页的「更新」分区。
+//	有暂存包（下载完成，或安装失败仍保留暂存包）时，卡片下方出现「重启更新」强调按钮。
+func (a *AppState) updateFooter() {
+	ui.Column().Style(sideFooter).Children(func() {
+		ui.Button("").Label("查看更新").Tooltip("查看更新状态").Style(footerCard).
+			OnClick(func() { a.openUpdateSettings() }).Children(func() {
+			ui.Box().Style(s.Dynamic(func() s.Attr {
+				return s.Of(footerDot, s.Background(updateToneColor(sidebarUpdateTone(a.Update.Get()))))
+			}))
+			ui.Column().Style(footerTextCol).Children(func() {
+				ui.Text(func() string { return sidebarUpdateLabel(a.Update.Get()) }).
+					Style(footerStatus).Label("更新状态")
+				ui.Row().Style(footerMetaRow).Children(func() {
+					ui.Text("VLite").Style(footerMeta)
+					ui.Spacer()
+					ui.Text(core.DisplayVersion()).Style(footerMeta).Label("当前版本")
+				})
+			})
+			ui.Icon(iconChevron).Style(footerChevron)
+		})
+		ui.DynamicOn(func() bool { return updateInstallable(a.Update.Get()) }, func(ready bool) {
+			if !ready {
+				return
+			}
+			ui.Button("重启更新").Label("重启并安装更新").Style(footerInstallBtn).OnClick(func() {
+				st := a.Update.Get()
+				if st.Staged != "" && a.onUpdateInstall != nil {
+					a.onUpdateInstall(st.Staged)
+				}
+			})
+		})
+	})
+}
+
+// openUpdateSettings 从侧栏更新入口跳到设置页「更新」分区（更新分区在页面上部，回到顶部即可看到）。
+func (a *AppState) openUpdateSettings() {
+	a.SetPage(PageSettings)
+	a.Refresh.Update(func(v int) int { return v + 1 })
+	a.contentScroll.ScrollTo(0, 0)
+}
+
+func updateToneColor(t updateTone) s.Color {
+	switch t {
+	case updateToneAccent:
+		return cAccent
+	case updateToneSuccess:
+		return s.Palette.Success
+	case updateToneDanger:
+		return s.Palette.Danger
+	default:
+		return cMuted
+	}
+}
+
 // updateSection 渲染设置页的「更新」分区：版本状态、检查更新、下载更新、重启并安装，
 // 以及启动时自动检查更新的开关（只提示，不自动下载或安装）。
 func (a *AppState) updateSection() {

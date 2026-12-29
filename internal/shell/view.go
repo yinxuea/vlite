@@ -60,6 +60,7 @@ type AppState struct {
 	onUpdateCheck    func()       // 检查最新版本（宿主实现网络请求）
 	onUpdateDownload func()       // 下载并暂存已发现的新版本
 	onUpdateInstall  func(string) // 用暂存的 exe 重启并安装
+	contentScroll    ui.Element   // 右侧内容区 ScrollView（侧栏更新入口点击后回到顶部）
 }
 
 // sidebarW 是展开状态下左侧导航栏的宽度。
@@ -134,9 +135,20 @@ var (
 	navIndicator  = s.Of(s.Width(3), s.Height(16), s.Radius(1.5), s.NoShrink(true), s.Background(s.Transparent))
 	navIcon       = s.Of(s.Width(16), s.Height(16), s.NoShrink(true), s.TextColor(cMuted))
 	navLabel      = s.Of(s.FontSize(14), s.Grow(1), s.SingleLine(true), s.TextAlign(s.Start))
-	sideFooter    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Padding(8, 12, 6, 12))
-	footerName    = s.Of(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(cMuted))
-	footerVersion = s.Of(s.FontSize(12), s.TextColor(cMuted))
+	// 侧栏底部更新入口：整卡可点击，卡片下方在有暂存包时出现「重启更新」强调按钮。
+	sideFooter = s.Of(s.Gap(6), s.Padding(6, 0, 0, 0), s.Width(s.Fill))
+	footerCard = s.Of(
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Width(s.Fill),
+		s.Padding(8, 8), s.Radius(6), s.BorderWidth(0), s.Background(s.Transparent), s.TextColor(cText),
+		s.Hover(s.Background(cHover)), s.Pressed(s.Background(cPressed)),
+		fluent.DynamicMotion(fluent.HoverMotion),
+	)
+	footerDot     = s.Of(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true))
+	footerTextCol = s.Of(s.Grow(1), s.MinWidth(0), s.Gap(1))
+	footerStatus  = s.Of(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(cText), s.SingleLine(true))
+	footerMetaRow = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Width(s.Fill))
+	footerMeta    = s.Of(s.FontSize(11), s.TextColor(cMuted), s.SingleLine(true))
+	footerChevron = s.Of(s.Width(12), s.Height(12), s.NoShrink(true), s.TextColor(cMuted))
 
 	contentPaneStyle   = s.Of(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Background(cBg), s.Radius(8, 0, 0, 0), s.BorderWidth(1, 0, 0, 1), s.BorderColor(cLine), s.Overflow(s.Clip), fluent.DynamicMotion(fluent.ColorMotion))
 	contentScrollStyle = s.Of(s.Grow(1), s.MinHeight(0))
@@ -180,6 +192,12 @@ var (
 	segmentWrapStyle = s.Of(s.Direction(s.Horizontal), s.Padding(2), s.Gap(2), s.Radius(6), s.Background(cSurface), s.BorderWidth(1), s.BorderColor(cLine), s.NoShrink(true))
 	segmentBtnStyle  = s.Of(s.Height(30), s.Padding(0, 14), s.Radius(4), s.BorderWidth(0), s.Background(s.Transparent), s.TextColor(cText), s.Hover(s.Background(cHover)), s.Pressed(s.Background(cPressed)), fluent.DynamicMotion(fluent.HoverMotion))
 	segmentBtnActive = s.Of(s.Background(cAccent), s.TextColor(cOnAccent), s.Hover(s.Background(cAccent)), s.Pressed(s.Background(cAccent)))
+	footerInstallBtn = s.Of(
+		s.Width(s.Fill), s.Height(30), s.Padding(0, 10), s.Radius(4), s.BorderWidth(0),
+		s.Background(cAccent), s.TextColor(cOnAccent), s.FontSize(12), s.FontWeight(s.Semibold),
+		s.Hover(s.Background(cAccent)), s.Pressed(s.Background(cAccent)),
+		fluent.DynamicMotion(fluent.HoverMotion),
+	)
 
 	// 工具页内的页签：Fluent/WinUI 下划线式页签条（对齐 WinUI TabView 的轻量样式）。
 	// 整条底部 1px 分隔线，选中项用主文字色 + 2px 圆角强调色下划线，未选中项用次要文字色。
@@ -445,11 +463,7 @@ func (a *AppState) sidebar(vibrant ui.Reader[bool]) {
 				}
 			})
 		})
-		ui.Row().Style(sideFooter).Children(func() {
-			ui.Text("VLite").Style(footerName)
-			ui.Spacer()
-			ui.Text(core.DisplayVersion()).Style(footerVersion).Label("当前版本")
-		})
+		a.updateFooter()
 	})
 }
 
@@ -475,7 +489,9 @@ type pageKey struct {
 // contentPane 是右侧实体内容层：顶左圆角 8px、左侧/顶部 1px 描边，与 WinUI 一致。
 func (a *AppState) contentPane() {
 	ui.Column().Style(contentPaneStyle).Children(func() {
-		ui.ScrollView().Style(contentScrollStyle).Children(func() {
+		scroll := ui.ScrollView().Style(contentScrollStyle)
+		a.contentScroll = scroll
+		scroll.Children(func() {
 			ui.Column().Style(contentInnerStyle).Children(func() {
 				// 用 DynamicOn 按页重建：ui.View 只包装一次内容，不随信号变化。
 				// key 含 Refresh，注册文件关联后 +1 触发整页重建以刷新真实状态。

@@ -142,6 +142,11 @@ testdata/      黄金夹具   assets/ 图标   scripts/ 图标·资源·压测�
   新版本无法创建进程时回滚旧版本。正常启动后 `.old` 先改名为 `.old.prev` 保留到下一次启动再清理，
   临时更新目录当次启动清理。
   程序目录不可写时提示手动下载；`-tags dev` 开发构建拒绝替换自身（下载仍可用）。
+  左侧栏左下角是常驻更新入口（`AppState.updateFooter`）：状态点 + 短状态（尚未检查更新 / 已是最新版本 /
+  发现新版本 v… / 正在下载更新 n% / 更新已就绪 / 更新失败），第二行保留 VLite 与当前版本；整张卡片可点击，
+  跳到设置页「更新」分区并回到页面顶部；有暂存包（下载完成或安装失败仍保留暂存包）时卡片下方出现
+  「重启更新」强调按钮，安装中隐藏。文案/色调/是否可安装的纯逻辑在 `internal/shell/update.go`
+  （`sidebarUpdateLabel` / `sidebarUpdateTone` / `updateInstallable`），必测点见 `internal/shell/update_test.go`。
   真实联网冒烟：`$env:VLITE_LIVE_UPDATE_TEST='1'; go test ./internal/update ./cmd/vlite-go -run TestLive -v`
   （走 GitHub Releases 网页通道并下载约 10 MB 资产，CI 默认跳过）。
 - 视频后端为 MyGo Media Foundation：原生音轨选择走 `platform/mftracks_windows.go`
