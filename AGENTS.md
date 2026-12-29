@@ -111,6 +111,9 @@ testdata/      黄金夹具   assets/ 图标   scripts/ 图标·资源·压测�
     CI 同闸门。`platform/wic` 与 `platform/comutil` 不进 vet——COM vtable 调用必须把 `uintptr`
     转成指针，`go vet` 的 unsafeptr 检查无法建模这类调用，由各自测试守护。
 11. **版本号唯一来源**：只改 `internal/core/version.go` 与 `mygo.json` 两处；UI 与文档不另写硬编码版本号。
+    正式版为 `X.Y.Z`；同一补丁线的热修复小版本写 `X.Y.Z-N`（N 为递增数字，如 `0.1.5-2`，此时 `BuildTag` 留空），
+    发布流水线不把它标 prerelease，`internal/update` 按 `0.1.5-3 > 0.1.5-2 > 0.1.5 > 0.1.5-beta` 比较；
+    beta/rc 等非数字后缀才是预发布。`scripts/gen_resources.ps1` 会去掉后缀生成数字 FILEVERSION。
 12. **安全编码约定**：`exec.Command` 用字面量程序名（动态 exe 用 `os.StartProcess`），
     文件写入在写入点就地做 basename + 白名单 + 固定目录拼接，避免命令注入与路径穿越；
     不提交本机数据目录、日志、构建产物或临时诊断文件。
@@ -126,8 +129,8 @@ testdata/      黄金夹具   assets/ 图标   scripts/ 图标·资源·压测�
 - 所有持久化数据统一放在 `%LOCALAPPDATA%\VLite`（配置/几何/剪贴板历史在加密的 `vlite.db`，图片缓存在 `clipboard-images/`，日志 `vlite.log`）；`VLITE_DATA_DIR` 可覆盖。旧版 `config.json` / `geometry.json` / `data/*.json` 与 exe 同级目录的数据会在启动时自动迁移进 SQLite 并删除明文旧文件。`VLITE_ENCRYPTION_KEY`（base64 32 字节）可覆盖主密钥，便于测试。
 - **自动更新**：只依赖 GitHub 公开仓库 `yinxuea/vlite` 的 Releases，不需要自建服务器。
   设置页「更新」分区可手动检查 / 下载 / 重启并安装；启动时自动检查由配置 `check_updates` 控制（默认开），
-  只提示新版本，不自动下载或安装。客户端走 GitHub 网页通道：先读 `releases/latest` 的 302 跳转拿 tag
-  （失败回退 `releases.atom` 取最高正式版本），不消耗 REST API 的 60 次/小时/IP 匿名额度；
+  只提示新版本，不自动下载或安装。客户端走 GitHub 网页通道：同时读 `releases/latest` 的 302 跳转与
+  `releases.atom`，取其中按本包版本规则最高者（同号小版本优先于基础版），不消耗 REST API 的 60 次/小时/IP 匿名额度；
   资产 URL 按发布约定拼装 `vlite-<tag>-x86_64-windows.zip` 与 `SHA256SUMS.txt`，下载前从后者解析 SHA-256，
   缺少校验值就拒绝安装（`internal/update` 仍保留 REST API 客户端与 digest 解析供测试/备用，但运行时不调用）。
   下载文件写到 `%LOCALAPPDATA%\VLite\updates\<版本>\`，校验通过后

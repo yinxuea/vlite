@@ -203,23 +203,41 @@ func (c *Client) Latest(ctx context.Context) (Release, error) {
 }
 
 // LatestWeb 通过 GitHub 的网页通道获取最新正式 Release 的 tag，不消耗 GitHub REST API 额度：
-// 先读 /releases/latest 的 302 跳转，失败再回退解析 /releases.atom（取其中最高的正式版本）。
+// 同时读 /releases/latest 的 302 跳转与 /releases.atom，任一成功即可，并取两者中按本包版本规则更高者。
+// 同时看 Atom 是为了让「同号小版本」（0.1.5-2）能稳定胜过基础版 v0.1.5，而不依赖 GitHub 对 latest 的排序。
 // GitHub 匿名 REST API 只有 60 次/小时/IP，共享出口很容易用满；网页通道没有这个限制。
 // 返回的 Release 不带 API 的 size / digest / body：资产按发布流水线约定拼出 zip 与 SHA256SUMS.txt，
 // 校验值在下载前从 SHA256SUMS.txt 解析（ResolveDigest 的既有回退路径）。
 func (c *Client) LatestWeb(ctx context.Context) (Release, error) {
-	tag, err := c.latestTagFromRedirect(ctx)
-	if err != nil {
-		atomTag, atomErr := c.latestTagFromAtom(ctx)
-		if atomErr != nil {
-			if errors.Is(err, ErrNoRelease) && errors.Is(atomErr, ErrNoRelease) {
-				return Release{}, ErrNoRelease
-			}
-			return Release{}, fmt.Errorf("获取最新版本失败：%v；Atom 回退也失败：%v", err, atomErr)
-		}
+	redirTag, redirErr := c.latestTagFromRedirect(ctx)
+	atomTag, atomErr := c.latestTagFromAtom(ctx)
+	tag := ""
+	if redirErr == nil {
+		tag = redirTag
+	}
+	if atomErr == nil && (tag == "" || tagIsNewer(atomTag, tag)) {
 		tag = atomTag
 	}
+	if tag == "" {
+		if errors.Is(redirErr, ErrNoRelease) || errors.Is(atomErr, ErrNoRelease) {
+			return Release{}, ErrNoRelease
+		}
+		return Release{}, fmt.Errorf("获取最新版本失败：releases/latest：%v；releases.atom：%v", redirErr, atomErr)
+	}
 	return c.releaseForTag(tag)
+}
+
+// tagIsNewer 按本包的版本规则判断 a 是否比 b 新；无法解析的 tag 视为不比 b 新。
+func tagIsNewer(a, b string) bool {
+	av, err := ParseVersion(a)
+	if err != nil {
+		return false
+	}
+	bv, err := ParseVersion(b)
+	if err != nil {
+		return false
+	}
+	return av.Compare(bv) > 0
 }
 
 // latestTagFromRedirect 读取 https://github.com/<repo>/releases/latest 的 Location 里的 tag。
@@ -308,7 +326,7 @@ func (c *Client) latestTagFromAtom(ctx context.Context) (string, error) {
 				continue
 			}
 			v, err := ParseVersion(tag)
-			if err != nil || v.IsPrerelease() {
+			if err != nil || v.IsPreRelease() {
 				continue
 			}
 			if bestTag == "" || v.Compare(best) > 0 {

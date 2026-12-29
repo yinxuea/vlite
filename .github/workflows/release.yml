@@ -99,7 +99,8 @@ jobs:
           Add-Content -Path $env:GITHUB_ENV -Value "CHECKSUMS=SHA256SUMS.txt" -Encoding utf8
           Get-ChildItem $asset, 'SHA256SUMS.txt' | Select-Object Name, Length | Format-Table -AutoSize
 
-      # 发布 Release，Notes 从 commit 自动生成。预发布 tag 标记为 prerelease。
+      # 发布 Release，Notes 从 commit 自动生成。beta/rc 等预发布 tag 标记为 prerelease；
+      # 纯数字后缀（如 v0.1.5-2）是本项目的热修复小版本，按正式版发布（客户端也会把它当正式更新）。
       - name: Publish release
         shell: pwsh
         env:
@@ -110,7 +111,7 @@ jobs:
           $asset = $env:ASSET
           $checksums = $env:CHECKSUMS
           $releaseArgs = @($tag, $asset, $checksums, '--title', "VLite $tag", '--generate-notes')
-          if ($tag -match '-') { $releaseArgs += '--prerelease' }
+          if ($tag -match '-' -and $tag -notmatch '^v?\d+\.\d+\.\d+-\d+$') { $releaseArgs += '--prerelease' }
 
           # 同一 tag 重推时走 upload --clobber，不让"Release 已存在"把流水线卡死。
           gh release view $tag 2>$null

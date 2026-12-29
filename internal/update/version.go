@@ -67,11 +67,18 @@ func ParseVersion(s string) (Version, error) {
 	return Version{Major: nums[0], Minor: nums[1], Patch: nums[2], Pre: pre}, nil
 }
 
-// IsPrerelease 报告是否为预发布版本。
-func (v Version) IsPrerelease() bool { return len(v.Pre) > 0 }
+// IsIteration 报告是否为「纯数字小版本后缀」，例如 0.1.5-2。
+// 本项目用它表示同一补丁线上的热修复迭代（而不是 beta/rc 预发布）：
+// 发布流水线不把它标为 prerelease，更新检查也不会过滤它。
+func (v Version) IsIteration() bool { return len(v.Pre) == 1 && allDigits(v.Pre[0]) }
 
-// Compare 按 SemVer 2.0.0 优先级比较两个版本：a<b 返回 -1，相等返回 0，a>b 返回 1。
-// 预发布版本低于同版本的正式版；build metadata 已在解析时忽略。
+// IsPreRelease 报告是否为不应作为正式更新提供的预发布版本（beta/rc 等非数字后缀）。
+func (v Version) IsPreRelease() bool { return len(v.Pre) > 0 && !v.IsIteration() }
+
+// Compare 比较两个版本：a<b 返回 -1，相等返回 0，a>b 返回 1。
+// 除「纯数字小版本」外遵循 SemVer 2.0.0：非数字预发布（beta/rc）低于同号正式版，
+// build metadata 忽略。为支持热修复迭代，纯数字后缀（0.1.5-2）高于同号正式版与预发布版，
+// 迭代之间按数字比较（0.1.5-3 > 0.1.5-2 > 0.1.5 > 0.1.5-beta）。
 func (a Version) Compare(b Version) int {
 	if c := cmpInt(a.Major, b.Major); c != 0 {
 		return c
@@ -82,12 +89,22 @@ func (a Version) Compare(b Version) int {
 	if c := cmpInt(a.Patch, b.Patch); c != 0 {
 		return c
 	}
+	aIter, bIter := a.IsIteration(), b.IsIteration()
+	aPre, bPre := len(a.Pre) > 0, len(b.Pre) > 0
 	switch {
-	case len(a.Pre) == 0 && len(b.Pre) == 0:
+	case !aPre && !bPre:
 		return 0
-	case len(a.Pre) == 0:
+	case aIter && bIter:
+		ai, _ := strconv.Atoi(a.Pre[0])
+		bi, _ := strconv.Atoi(b.Pre[0])
+		return cmpInt(ai, bi)
+	case aIter:
 		return 1
-	case len(b.Pre) == 0:
+	case bIter:
+		return -1
+	case !aPre:
+		return 1
+	case !bPre:
 		return -1
 	}
 	for i := 0; i < len(a.Pre) && i < len(b.Pre); i++ {

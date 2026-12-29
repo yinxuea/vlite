@@ -69,7 +69,14 @@ func TestVersionCompare(t *testing.T) {
 		{"0.2.0-alpha", "0.2.0-beta", -1},
 		{"0.2.0-beta.2", "0.2.0-beta.10", -1},
 		{"0.2.0-beta.1", "0.2.0-beta", 1},
-		{"0.2.0-1", "0.2.0-alpha", -1},
+		// 纯数字后缀是本项目的热修复小版本：高于同号正式版与 beta/rc 预发布。
+		{"0.2.0-1", "0.2.0-alpha", 1},
+		{"0.1.5-2", "0.1.5", 1},
+		{"0.1.5", "0.1.5-2", -1},
+		{"0.1.5-3", "0.1.5-2", 1},
+		{"0.1.5-2", "0.1.5-beta", 1},
+		{"0.1.5-2", "0.1.4", 1},
+		{"0.1.6", "0.1.5-9", 1},
 		{"0.2.0-alpha.1", "0.2.0-alpha.beta", -1},
 		{"0.2.0+build1", "0.2.0+build2", 0},
 	}
@@ -101,6 +108,10 @@ func TestIsNewer(t *testing.T) {
 		{"v0.1.3", "0.1.4", false},
 		{"v1.0.0", "0.9.9", true},
 		{"v0.1.4-beta", "0.1.4", false},
+		{"v0.1.5-2", "0.1.5", true},
+		{"v0.1.5-3", "0.1.5-2", true},
+		{"v0.1.5-1", "0.1.5-2", false},
+		{"v0.1.5-2", "0.1.4", true},
 	}
 	for _, c := range cases {
 		got, err := IsNewer(c.latest, c.current)
@@ -117,5 +128,32 @@ func TestIsNewer(t *testing.T) {
 	}
 	if _, err := IsNewer("v0.2.0", "bad"); err == nil {
 		t.Error("IsNewer should reject an invalid current version")
+	}
+}
+
+func TestIterationAndPreReleaseClassification(t *testing.T) {
+	cases := []struct {
+		in         string
+		iteration  bool
+		preRelease bool
+	}{
+		{"0.1.5", false, false},
+		{"0.1.5-2", true, false},
+		{"v0.1.5-17", true, false},
+		{"0.1.5-beta", false, true},
+		{"0.1.5-rc.1", false, true},
+		{"0.1.5-2-beta", false, true},
+	}
+	for _, c := range cases {
+		v, err := ParseVersion(c.in)
+		if err != nil {
+			t.Fatalf("ParseVersion(%q): %v", c.in, err)
+		}
+		if got := v.IsIteration(); got != c.iteration {
+			t.Errorf("%s IsIteration = %v, want %v", c.in, got, c.iteration)
+		}
+		if got := v.IsPreRelease(); got != c.preRelease {
+			t.Errorf("%s IsPreRelease = %v, want %v", c.in, got, c.preRelease)
+		}
 	}
 }

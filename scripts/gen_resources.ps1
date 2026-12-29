@@ -23,9 +23,14 @@ if (-not (Test-Path $ico)) { throw "Icon not found: $ico (run scripts/gen_icon.p
 $match = Select-String -Path $verFile -Pattern 'const Version\s*=\s*"([^"]+)"'
 if (-not $match) { throw "Cannot read version from $verFile" }
 $ver = $match.Matches[0].Groups[1].Value
-$parts = $ver.Split('.')
+# FILEVERSION 与 manifest 的版本号必须是纯数字：去掉 -N 热修复后缀或 -beta 预发布后缀；
+# 字符串版本（FileVersion/ProductVersion）仍保留完整版本号。
+$verCore = ($ver -split '-')[0]
+$parts = $verCore.Split('.')
 while ($parts.Count -lt 4) { $parts += "0" }
+if ($parts.Count -gt 4) { $parts = $parts[0..3] }
 $verNums = $parts -join ','
+$assemblyVer = $parts -join '.'
 
 # Locate windres: PATH -> WinGet mingw -> common MSYS2 paths.
 $windres = (Get-Command windres -ErrorAction SilentlyContinue).Source
@@ -40,7 +45,7 @@ if (-not $windres) { throw "windres not found; install MinGW/MSYS2 or add windre
 $manifest = @"
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="com.vlite.viewer" version="$ver.0" processorArchitecture="*"/>
+  <assemblyIdentity type="win32" name="com.vlite.viewer" version="$assemblyVer" processorArchitecture="*"/>
   <dependency>
     <dependentAssembly>
       <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>

@@ -180,8 +180,8 @@ func TestLatestWebUsesReleaseRedirect(t *testing.T) {
 	if want := srv.URL + "/yinxuea/vlite/releases/tag/v0.2.0"; rel.HTMLURL != want {
 		t.Errorf("HTMLURL = %q, want %q", rel.HTMLURL, want)
 	}
-	if len(hits) != 1 || hits[0] != "/yinxuea/vlite/releases/latest" {
-		t.Errorf("expected only the redirect endpoint to be hit, got %v", hits)
+	if len(hits) != 2 || hits[0] != "/yinxuea/vlite/releases/latest" || hits[1] != "/yinxuea/vlite/releases.atom" {
+		t.Errorf("expected redirect + atom endpoints (no API) to be hit, got %v", hits)
 	}
 	asset, err := SelectAsset(rel)
 	if err != nil {
@@ -197,6 +197,44 @@ func TestLatestWebUsesReleaseRedirect(t *testing.T) {
 	sum, ok := findAsset(rel, ChecksumAssetName)
 	if !ok || sum.DownloadURL != srv.URL+"/yinxuea/vlite/releases/download/v0.2.0/SHA256SUMS.txt" {
 		t.Errorf("checksum asset = %+v, ok=%v", sum, ok)
+	}
+}
+
+// 同号小版本（0.1.5-2）必须胜过基础版 v0.1.5，即使 GitHub 的 latest 跳转还指向基础版。
+func TestLatestWebPrefersIterationOverBase(t *testing.T) {
+	atom := `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry><link rel="alternate" href="https://github.com/yinxuea/vlite/releases/tag/v0.1.5"/></entry>
+  <entry><link rel="alternate" href="https://github.com/yinxuea/vlite/releases/tag/v0.1.5-2"/></entry>
+</feed>`
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/yinxuea/vlite/releases/latest":
+			http.Redirect(w, r, "/yinxuea/vlite/releases/tag/v0.1.5", http.StatusFound)
+		case "/yinxuea/vlite/releases.atom":
+			_, _ = w.Write([]byte(atom))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client(), WebBase: srv.URL, Repo: Repo}
+	rel, err := c.LatestWeb(context.Background())
+	if err != nil {
+		t.Fatalf("LatestWeb error: %v", err)
+	}
+	if rel.Tag != "v0.1.5-2" {
+		t.Fatalf("tag = %q, want v0.1.5-2", rel.Tag)
+	}
+	asset, err := SelectAsset(rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asset.Name != "vlite-v0.1.5-2-x86_64-windows.zip" {
+		t.Errorf("asset name = %q", asset.Name)
+	}
+	if asset.DownloadURL != srv.URL+"/yinxuea/vlite/releases/download/v0.1.5-2/vlite-v0.1.5-2-x86_64-windows.zip" {
+		t.Errorf("asset URL = %q", asset.DownloadURL)
 	}
 }
 
