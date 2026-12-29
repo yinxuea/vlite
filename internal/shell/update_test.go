@@ -23,6 +23,7 @@ func TestUpdateStatusText(t *testing.T) {
 		{"available", UpdateState{Phase: UpdateAvailable, Info: info}, "发现新版本 v0.2.0（当前 " + core.DisplayVersion() + "）。"},
 		{"downloading", UpdateState{Phase: UpdateDownloading, Info: info, Done: 5 << 20, Total: 10 << 20}, "正在下载 v0.2.0… 50%（5.0 MB / 10.0 MB）"},
 		{"downloading small", UpdateState{Phase: UpdateDownloading, Info: info, Done: 512 << 10, Total: 1 << 20}, "正在下载 v0.2.0… 50%（512 KB / 1.0 MB）"},
+		{"downloading unknown total", UpdateState{Phase: UpdateDownloading, Info: info, Done: 5 << 20}, "正在下载 v0.2.0… 已下载 5.0 MB"},
 		{"downloaded", UpdateState{Phase: UpdateDownloaded, Info: info}, "v0.2.0 已下载并通过 SHA-256 校验，点击「重启并安装」完成更新。"},
 		{"installing", UpdateState{Phase: UpdateInstalling}, "正在重启并安装更新…"},
 		{"error with reason", UpdateState{Phase: UpdateError, Err: "下载更新失败：HTTP 500"}, "更新失败：下载更新失败：HTTP 500"},
@@ -55,6 +56,10 @@ func TestUpdateProgress(t *testing.T) {
 		if got := UpdateProgress(UpdateState{Done: c.done, Total: c.total}); got != c.want {
 			t.Errorf("UpdateProgress(%d,%d) = %v, want %v", c.done, c.total, got, c.want)
 		}
+	}
+	// 下载完成即 100%，不依赖总字节数（网页通道不会预先知道资产大小）。
+	if got := UpdateProgress(UpdateState{Phase: UpdateDownloaded}); got != 1 {
+		t.Errorf("UpdateProgress(downloaded) = %v, want 1", got)
 	}
 }
 

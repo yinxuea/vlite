@@ -51,6 +51,9 @@ type updateActionKey struct {
 
 // UpdateProgress 返回 0..1 的下载进度；总量未知时返回 0。
 func UpdateProgress(st UpdateState) float64 {
+	if st.Phase == UpdateDownloaded {
+		return 1
+	}
 	if st.Total <= 0 {
 		return 0
 	}
@@ -74,6 +77,10 @@ func UpdateStatusText(st UpdateState) string {
 	case UpdateAvailable:
 		return fmt.Sprintf("发现新版本 %s（当前 %s）。", st.Info.Tag, core.DisplayVersion())
 	case UpdateDownloading:
+		if st.Total <= 0 {
+			// 网页通道拿不到资产大小，首次进度回来前只有已下载字节数。
+			return fmt.Sprintf("正在下载 %s… 已下载 %s", st.Info.Tag, humanBytes(st.Done))
+		}
 		return fmt.Sprintf("正在下载 %s… %s（%s / %s）", st.Info.Tag, updatePercentText(UpdateProgress(st)), humanBytes(st.Done), humanBytes(st.Total))
 	case UpdateDownloaded:
 		return fmt.Sprintf("%s 已下载并通过 SHA-256 校验，点击「重启并安装」完成更新。", st.Info.Tag)

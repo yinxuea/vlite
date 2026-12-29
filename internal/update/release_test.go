@@ -157,6 +157,148 @@ func TestSelectAsset(t *testing.T) {
 	}
 }
 
+func TestLatestWebUsesReleaseRedirect(t *testing.T) {
+	var hits []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits = append(hits, r.URL.Path)
+		switch r.URL.Path {
+		case "/yinxuea/vlite/releases/latest":
+			http.Redirect(w, r, "/yinxuea/vlite/releases/tag/v0.2.0", http.StatusFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client(), WebBase: srv.URL, Repo: Repo, UserAgent: "VLite/test"}
+	rel, err := c.LatestWeb(context.Background())
+	if err != nil {
+		t.Fatalf("LatestWeb error: %v", err)
+	}
+	if rel.Tag != "v0.2.0" || rel.Name != "VLite v0.2.0" {
+		t.Errorf("release = %+v", rel)
+	}
+	if want := srv.URL + "/yinxuea/vlite/releases/tag/v0.2.0"; rel.HTMLURL != want {
+		t.Errorf("HTMLURL = %q, want %q", rel.HTMLURL, want)
+	}
+	if len(hits) != 1 || hits[0] != "/yinxuea/vlite/releases/latest" {
+		t.Errorf("expected only the redirect endpoint to be hit, got %v", hits)
+	}
+	asset, err := SelectAsset(rel)
+	if err != nil {
+		t.Fatalf("SelectAsset error: %v", err)
+	}
+	if asset.Name != "vlite-v0.2.0-x86_64-windows.zip" {
+		t.Errorf("asset = %+v", asset)
+	}
+	wantURL := srv.URL + "/yinxuea/vlite/releases/download/v0.2.0/vlite-v0.2.0-x86_64-windows.zip"
+	if asset.DownloadURL != wantURL {
+		t.Errorf("asset URL = %q, want %q", asset.DownloadURL, wantURL)
+	}
+	sum, ok := findAsset(rel, ChecksumAssetName)
+	if !ok || sum.DownloadURL != srv.URL+"/yinxuea/vlite/releases/download/v0.2.0/SHA256SUMS.txt" {
+		t.Errorf("checksum asset = %+v, ok=%v", sum, ok)
+	}
+}
+
+func TestLatestWebFallsBackToAtom(t *testing.T) {
+	atom := `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry><title>beta</title><link rel="alternate" type="text/html" href="https://github.com/yinxuea/vlite/releases/tag/v0.2.0-beta"/></entry>
+  <entry><title>old</title><link rel="alternate" type="text/html" href="https://github.com/yinxuea/vlite/releases/tag/v0.1.9"/></entry>
+  <entry><title>new</title><link rel="alternate" type="text/html" href="https://github.com/yinxuea/vlite/releases/tag/v0.1.10"/></entry>
+  <entry><title>older</title><link rel="alternate" type="text/html" href="https://github.com/yinxuea/vlite/releases/tag/v0.1.5"/></entry>
+</feed>`
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/yinxuea/vlite/releases/latest":
+			http.NotFound(w, r)
+		case "/yinxuea/vlite/releases.atom":
+			w.Header().Set("Content-Type", "application/atom+xml")
+			_, _ = w.Write([]byte(atom))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client(), WebBase: srv.URL, Repo: Repo}
+	rel, err := c.LatestWeb(context.Background())
+	if err != nil {
+		t.Fatalf("LatestWeb error: %v", err)
+	}
+	// 预发布不算正式更新；按 SemVer 取最高（0.1.10 > 0.1.9），而不是按字符串或条目顺序。
+	if rel.Tag != "v0.1.10" {
+		t.Fatalf("tag = %q, want v0.1.10", rel.Tag)
+	}
+}
+
+func TestLatestWebNoRelease(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client(), WebBase: srv.URL, Repo: Repo}
+	if _, err := c.LatestWeb(context.Background()); !errors.Is(err, ErrNoRelease) {
+		t.Fatalf("err = %v, want ErrNoRelease", err)
+	}
+}
+
+func TestLatestWebResolveDigestFromSums(t *testing.T) {
+	h := strings.Repeat("e", 64)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/yinxuea/vlite/releases/latest":
+			http.Redirect(w, r, "/yinxuea/vlite/releases/tag/v0.2.0", http.StatusFound)
+		case "/yinxuea/vlite/releases/download/v0.2.0/SHA256SUMS.txt":
+			_, _ = w.Write([]byte(h + "  vlite-v0.2.0-x86_64-windows.zip\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client(), WebBase: srv.URL, Repo: Repo}
+	rel, err := c.LatestWeb(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset, err := SelectAsset(rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := ResolveDigest(context.Background(), c, rel, asset)
+	if err != nil || digest != h {
+		t.Fatalf("ResolveDigest = %q, %v; want %q", digest, err, h)
+	}
+}
+
+func TestTagFromReleasePath(t *testing.T) {
+	cases := []struct {
+		path string
+		tag  string
+		ok   bool
+	}{
+		{"/yinxuea/vlite/releases/tag/v0.2.0", "v0.2.0", true},
+		{"/yinxuea/vlite/releases/tag/v0.2.0/", "v0.2.0", true},
+		{"/yinxuea/vlite/releases/tag/v0.2.0%2Bbuild", "v0.2.0+build", true},
+		{"/yinxuea/vlite/releases", "", false},
+		{"/yinxuea/vlite/releases/tag/", "", false},
+	}
+	for _, c := range cases {
+		tag, ok := tagFromReleasePath(c.path)
+		if ok != c.ok || tag != c.tag {
+			t.Errorf("tagFromReleasePath(%q) = %q, %v; want %q, %v", c.path, tag, ok, c.tag, c.ok)
+		}
+	}
+}
+
+func findAsset(rel Release, name string) (Asset, bool) {
+	for _, a := range rel.Assets {
+		if a.Name == name {
+			return a, true
+		}
+	}
+	return Asset{}, false
+}
+
 func TestCheckRedirectRejectsHTTPSDowngrade(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("plain"))

@@ -142,7 +142,9 @@ func startUpdateCheck(manual bool) {
 // fetchLatestRelease 读取最新 Release，比较版本并选择当前平台资产。
 // 没有新版本时 asset 为零值且不报错；有新版本但缺资产时报错。
 func fetchLatestRelease(ctx context.Context) (update.Release, update.Asset, bool, error) {
-	rel, err := update.NewClient(core.Version).Latest(ctx)
+	// 走 GitHub 网页通道（releases/latest 跳转 → releases.atom 回退），不消耗匿名 REST API 的
+	// 60 次/小时/IP 额度；资产与 SHA256SUMS.txt 按发布约定从 Release 下载地址取。
+	rel, err := update.NewClient(core.Version).LatestWeb(ctx)
 	if err != nil {
 		return update.Release{}, update.Asset{}, false, err
 	}
@@ -202,7 +204,9 @@ func triggerUpdateDownload() {
 
 		var lastReport time.Time
 		lastPercent := int64(-1)
+		var lastDone, lastTotal int64
 		progress := func(done, total int64) {
+			lastDone, lastTotal = done, total
 			pct := int64(-1)
 			if total > 0 {
 				pct = done * 100 / total
@@ -246,9 +250,16 @@ func triggerUpdateDownload() {
 			if shellState == nil {
 				return
 			}
+			done, total := lastDone, lastTotal
+			if total <= 0 {
+				total = pending.asset.Size
+			}
+			if total <= 0 {
+				total = done
+			}
 			shellState.SetUpdateState(shell.UpdateState{
 				Phase: shell.UpdateDownloaded, Info: info, Staged: staged,
-				Done: pending.asset.Size, Total: pending.asset.Size,
+				Done: total, Total: total,
 			})
 			shellState.Toasts.Push(info.Tag+" 已下载并校验完成，点击「立即安装」重启并更新。",
 				toast.WithDuration(toast.ActionDuration),

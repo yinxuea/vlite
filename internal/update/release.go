@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -17,6 +19,8 @@ const (
 	Repo = "yinxuea/vlite"
 	// DefaultAPIBase 是 GitHub REST API 根地址。
 	DefaultAPIBase = "https://api.github.com"
+	// DefaultWebBase 是 GitHub 网页根地址（releases/latest、releases.atom 与资产下载都走这里）。
+	DefaultWebBase = "https://github.com"
 	// AssetSuffix 是发布流水线产出的 Windows x64 绿色包命名后缀。
 	AssetSuffix = "-x86_64-windows.zip"
 	// ChecksumAssetName 是发布流水线附带的校验和文件名。
@@ -24,6 +28,7 @@ const (
 
 	maxReleaseJSONBytes = 2 << 20
 	maxChecksumBytes    = 256 << 10
+	maxAtomBytes        = 2 << 20
 )
 
 var (
@@ -60,8 +65,10 @@ type Release struct {
 
 // Client 是访问 GitHub 公开 API 的最小客户端。
 type Client struct {
-	HTTP      *http.Client
-	APIBase   string
+	HTTP    *http.Client
+	APIBase string
+	// WebBase 是网页通道根地址（默认 https://github.com），测试可指向 httptest TLS 服务。
+	WebBase   string
 	Repo      string
 	UserAgent string
 }
@@ -71,6 +78,7 @@ func NewClient(version string) *Client {
 	return &Client{
 		HTTP:      &http.Client{Timeout: 20 * time.Second, CheckRedirect: checkRedirect},
 		APIBase:   DefaultAPIBase,
+		WebBase:   DefaultWebBase,
 		Repo:      Repo,
 		UserAgent: "VLite/" + version + " (+https://github.com/" + Repo + ")",
 	}
@@ -113,6 +121,13 @@ func (c *Client) apiBase() string {
 		return strings.TrimRight(c.APIBase, "/")
 	}
 	return DefaultAPIBase
+}
+
+func (c *Client) webBase() string {
+	if c != nil && c.WebBase != "" {
+		return strings.TrimRight(c.WebBase, "/")
+	}
+	return DefaultWebBase
 }
 
 func (c *Client) repo() string {
@@ -185,6 +200,171 @@ func (c *Client) Latest(ctx context.Context) (Release, error) {
 		return Release{}, ErrNoRelease
 	}
 	return rel, nil
+}
+
+// LatestWeb 通过 GitHub 的网页通道获取最新正式 Release 的 tag，不消耗 GitHub REST API 额度：
+// 先读 /releases/latest 的 302 跳转，失败再回退解析 /releases.atom（取其中最高的正式版本）。
+// GitHub 匿名 REST API 只有 60 次/小时/IP，共享出口很容易用满；网页通道没有这个限制。
+// 返回的 Release 不带 API 的 size / digest / body：资产按发布流水线约定拼出 zip 与 SHA256SUMS.txt，
+// 校验值在下载前从 SHA256SUMS.txt 解析（ResolveDigest 的既有回退路径）。
+func (c *Client) LatestWeb(ctx context.Context) (Release, error) {
+	tag, err := c.latestTagFromRedirect(ctx)
+	if err != nil {
+		atomTag, atomErr := c.latestTagFromAtom(ctx)
+		if atomErr != nil {
+			if errors.Is(err, ErrNoRelease) && errors.Is(atomErr, ErrNoRelease) {
+				return Release{}, ErrNoRelease
+			}
+			return Release{}, fmt.Errorf("获取最新版本失败：%v；Atom 回退也失败：%v", err, atomErr)
+		}
+		tag = atomTag
+	}
+	return c.releaseForTag(tag)
+}
+
+// latestTagFromRedirect 读取 https://github.com/<repo>/releases/latest 的 Location 里的 tag。
+func (c *Client) latestTagFromRedirect(ctx context.Context) (string, error) {
+	target := c.webBase() + "/" + c.repo() + "/releases/latest"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return "", fmt.Errorf("构造版本查询请求失败: %w", err)
+	}
+	req.Header.Set("User-Agent", c.userAgent())
+	req.Header.Set("Accept", "text/html")
+	// 只取跳转地址，不拉取整个 Release 页面。
+	noFollow := *clientWithSecureRedirect(c.httpClient())
+	noFollow.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := noFollow.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("无法连接 GitHub：%w", err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode == http.StatusNotFound {
+		return "", ErrNoRelease
+	}
+	if resp.StatusCode < 300 || resp.StatusCode >= 400 {
+		return "", fmt.Errorf("GitHub Releases 页面返回 HTTP %d", resp.StatusCode)
+	}
+	loc := resp.Header.Get("Location")
+	if loc == "" {
+		return "", errors.New("GitHub Releases 页面没有返回跳转地址")
+	}
+	u, err := req.URL.Parse(loc)
+	if err != nil {
+		return "", fmt.Errorf("无法解析 GitHub Releases 跳转地址: %w", err)
+	}
+	tag, ok := tagFromReleasePath(u.Path)
+	if !ok {
+		return "", ErrNoRelease
+	}
+	return tag, nil
+}
+
+type atomFeed struct {
+	Entries []struct {
+		Links []struct {
+			Rel  string `xml:"rel,attr"`
+			Href string `xml:"href,attr"`
+		} `xml:"link"`
+	} `xml:"entry"`
+}
+
+// latestTagFromAtom 读取 releases.atom，在全部正式版本里取 SemVer 最高的一个。
+// Atom 通常按时间倒序，但这里显式比较版本号，避免预发布或排序变化带来误判。
+func (c *Client) latestTagFromAtom(ctx context.Context) (string, error) {
+	target := c.webBase() + "/" + c.repo() + "/releases.atom"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return "", fmt.Errorf("构造版本查询请求失败: %w", err)
+	}
+	req.Header.Set("User-Agent", c.userAgent())
+	req.Header.Set("Accept", "application/atom+xml")
+	resp, err := clientWithSecureRedirect(c.httpClient()).Do(req)
+	if err != nil {
+		return "", fmt.Errorf("无法连接 GitHub：%w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return "", ErrNoRelease
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("GitHub Releases Atom 返回 HTTP %d", resp.StatusCode)
+	}
+	data, err := readLimit(resp.Body, maxAtomBytes)
+	if err != nil {
+		return "", fmt.Errorf("读取 GitHub Releases Atom 失败: %w", err)
+	}
+	var feed atomFeed
+	if err := xml.Unmarshal(data, &feed); err != nil {
+		return "", fmt.Errorf("解析 GitHub Releases Atom 失败: %w", err)
+	}
+	var best Version
+	bestTag := ""
+	for _, e := range feed.Entries {
+		for _, l := range e.Links {
+			tag, ok := tagFromReleaseLink(l.Href)
+			if !ok {
+				continue
+			}
+			v, err := ParseVersion(tag)
+			if err != nil || v.IsPrerelease() {
+				continue
+			}
+			if bestTag == "" || v.Compare(best) > 0 {
+				best, bestTag = v, tag
+			}
+		}
+	}
+	if bestTag == "" {
+		return "", ErrNoRelease
+	}
+	return bestTag, nil
+}
+
+// releaseForTag 按发布流水线约定拼出某 tag 的资产（不调用 GitHub API）。
+func (c *Client) releaseForTag(tag string) (Release, error) {
+	if _, err := ParseVersion(tag); err != nil {
+		return Release{}, fmt.Errorf("远端版本号无效: %w", err)
+	}
+	tagEsc := url.PathEscape(tag)
+	downloadBase := c.webBase() + "/" + c.repo() + "/releases/download/" + tagEsc + "/"
+	assetName := "vlite-" + tag + AssetSuffix
+	return Release{
+		Tag:     tag,
+		Name:    "VLite " + tag,
+		HTMLURL: c.webBase() + "/" + c.repo() + "/releases/tag/" + tagEsc,
+		Assets: []Asset{
+			{Name: assetName, DownloadURL: downloadBase + url.PathEscape(assetName)},
+			{Name: ChecksumAssetName, DownloadURL: downloadBase + url.PathEscape(ChecksumAssetName)},
+		},
+	}, nil
+}
+
+// tagFromReleasePath 从 ".../releases/tag/<tag>" 路径里取出 tag。
+func tagFromReleasePath(path string) (string, bool) {
+	const marker = "/releases/tag/"
+	idx := strings.Index(path, marker)
+	if idx < 0 {
+		return "", false
+	}
+	tag, err := url.PathUnescape(path[idx+len(marker):])
+	if err != nil {
+		return "", false
+	}
+	tag = strings.Trim(tag, "/")
+	if tag == "" {
+		return "", false
+	}
+	return tag, true
+}
+
+func tagFromReleaseLink(href string) (string, bool) {
+	u, err := url.Parse(href)
+	if err != nil {
+		return "", false
+	}
+	return tagFromReleasePath(u.Path)
 }
 
 // SelectAsset 在 Release 里挑选当前平台（Windows x64 zip）的资产。

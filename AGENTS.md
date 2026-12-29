@@ -126,9 +126,11 @@ testdata/      黄金夹具   assets/ 图标   scripts/ 图标·资源·压测�
 - 所有持久化数据统一放在 `%LOCALAPPDATA%\VLite`（配置/几何/剪贴板历史在加密的 `vlite.db`，图片缓存在 `clipboard-images/`，日志 `vlite.log`）；`VLITE_DATA_DIR` 可覆盖。旧版 `config.json` / `geometry.json` / `data/*.json` 与 exe 同级目录的数据会在启动时自动迁移进 SQLite 并删除明文旧文件。`VLITE_ENCRYPTION_KEY`（base64 32 字节）可覆盖主密钥，便于测试。
 - **自动更新**：只依赖 GitHub 公开仓库 `yinxuea/vlite` 的 Releases，不需要自建服务器。
   设置页「更新」分区可手动检查 / 下载 / 重启并安装；启动时自动检查由配置 `check_updates` 控制（默认开），
-  只提示新版本，不自动下载或安装。客户端用 `releases/latest` 的 tag 与 `core.Version` 做 SemVer 比较，
-  资产选择 `vlite-<tag>-x86_64-windows.zip`；下载时优先用 GitHub API 的 `digest`，缺失则读取 Release 附带的
-  `SHA256SUMS.txt`，缺少校验值就拒绝安装。下载文件写到 `%LOCALAPPDATA%\VLite\updates\<版本>\`，校验通过后
+  只提示新版本，不自动下载或安装。客户端走 GitHub 网页通道：先读 `releases/latest` 的 302 跳转拿 tag
+  （失败回退 `releases.atom` 取最高正式版本），不消耗 REST API 的 60 次/小时/IP 匿名额度；
+  资产 URL 按发布约定拼装 `vlite-<tag>-x86_64-windows.zip` 与 `SHA256SUMS.txt`，下载前从后者解析 SHA-256，
+  缺少校验值就拒绝安装（`internal/update` 仍保留 REST API 客户端与 digest 解析供测试/备用，但运行时不调用）。
+  下载文件写到 `%LOCALAPPDATA%\VLite\updates\<版本>\`，校验通过后
   只从 zip 根目录取 `vlite.exe` 暂存。点「重启并安装」后宿主写入一次性令牌，并以 `--apply-update=<目标 exe>`
   `--update-token=<令牌>` 启动暂存的新版自身作为更新助手（该模式在单实例锁与正常启动之前处理），当前进程退出；
   助手校验令牌与目标后等旧进程退出，把旧 exe 改名为 `vlite.exe.old`、复制新 exe 覆盖、启动新版本；
@@ -136,7 +138,7 @@ testdata/      黄金夹具   assets/ 图标   scripts/ 图标·资源·压测�
   updates 缓存当次启动清理。
   程序目录不可写时提示手动下载；`-tags dev` 开发构建拒绝替换自身（下载仍可用）。
   真实联网冒烟：`$env:VLITE_LIVE_UPDATE_TEST='1'; go test ./internal/update ./cmd/vlite-go -run TestLive -v`
-  （会访问 GitHub API 并下载约 9 MB 资产，CI 默认跳过）。
+  （走 GitHub Releases 网页通道并下载约 10 MB 资产，CI 默认跳过）。
 - 视频后端为 MyGo Media Foundation：原生音轨选择走 `platform/mftracks_windows.go`
   （`NativePlayer()` → `IMFMediaEngineEx` 流枚举/选择，vtable 序号与 Windows SDK 对齐）；
   内嵌字幕轨由 `domain/embedded_subtitle.go` 从 MKV（S_TEXT/UTF8、S_TEXT/ASS/SSA）与 MP4（tx3g）
