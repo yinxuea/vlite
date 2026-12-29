@@ -43,6 +43,7 @@ type AppState struct {
 	Refresh          *ui.Signal[int]         // 内容刷新计数（注册文件关联后触发页签重建）
 	RecordingKey     *ui.Signal[string]      // 正在录制的快捷键配置键（"" 表示没在录制）
 	HostSection      *ui.Signal[HostSection] // 设置页当前分区（F1 直达主界面快捷键）
+	Update           *ui.Signal[UpdateState] // 设置页更新分区状态（宿主写状态，界面只读）
 	Toasts           *toast.Stack            // 底座窗口的多条通知浮层（公共 toast 组件，Esc 清除）
 	ConfirmUninstall *ui.Signal[string]      // 正在确认移除注册的工具 id（"" 表示未确认）
 	cfg              core.ConfigWithLegacy
@@ -56,6 +57,9 @@ type AppState struct {
 	assocStatus      func() []AssocRow           // 查询每个扩展名的真实关联状态（由宿主注入）
 	onAfterSave      func(core.ConfigWithLegacy) // 配置落盘后的宿主副作用（如同步全局热键）
 	saveHandler      func(core.ConfigWithLegacy) error
+	onUpdateCheck    func()       // 检查最新版本（宿主实现网络请求）
+	onUpdateDownload func()       // 下载并暂存已发现的新版本
+	onUpdateInstall  func(string) // 用暂存的 exe 重启并安装
 }
 
 // sidebarW 是展开状态下左侧导航栏的宽度。
@@ -212,6 +216,7 @@ func NewAppState(cfg core.ConfigWithLegacy, reg *tools.Registry,
 		Refresh:          ui.NewSignal(0),
 		RecordingKey:     ui.NewSignal(""),
 		HostSection:      ui.NewSignal(HostSectionGeneral),
+		Update:           ui.NewSignal(UpdateState{Phase: UpdateIdle}),
 		Toasts:           toast.New(3),
 		ConfirmUninstall: ui.NewSignal(""),
 		cfg:              cfg,
@@ -1098,6 +1103,8 @@ func (a *AppState) settings() {
 				a.switchRow("aggressive_default", "自动接管默认程序", "保留项：Windows 不允许程序代改用户默认程序，接管需在工具页确认；此项仅作旧配置兼容", a.cfg.AggressiveDefault)
 			})
 		})
+
+		a.updateSection()
 
 		// 主界面快捷键分区：host 作用域，独立于各工具窗口的键位表。
 		// F1 通过 HostSection 信号直达这里，ui.DynamicOn 的 key 含分区信号以定位渲染。

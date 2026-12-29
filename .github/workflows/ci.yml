@@ -34,7 +34,7 @@ jobs:
       # internal/platform/wic 必须把 COM 接口的 uintptr 转成 vtable 指针调用，
       # go vet 的 unsafeptr 分析器无法建模这种调用，会误报；该包由自身回归测试守护。
       - name: Vet
-        run: go vet ./internal/core ./internal/fluent ./internal/platform ./internal/tools ./internal/shell ./internal/dev/... ./internal/tools/viewer/... ./internal/tools/video ./cmd/vlite-go
+        run: go vet ./internal/core ./internal/fluent ./internal/platform ./internal/tools ./internal/shell ./internal/dev/... ./internal/tools/viewer/... ./internal/tools/video ./internal/update ./cmd/vlite-go
 
       - name: Build (pure Go, no cgo)
         env:

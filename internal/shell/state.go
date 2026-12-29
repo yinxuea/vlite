@@ -214,13 +214,15 @@ func SetTheme(cfg core.ConfigWithLegacy, theme core.ThemeKind) core.ConfigWithLe
 	return cfg
 }
 
-// SetToggle 设置宿主启动开关（check_associations / aggressive_default）。
+// SetToggle 设置宿主启动开关（check_associations / aggressive_default / check_updates）。
 func SetToggle(cfg core.ConfigWithLegacy, key string, on bool) core.ConfigWithLegacy {
 	switch key {
 	case "check_associations":
 		cfg.CheckAssociations = on
 	case "aggressive_default":
 		cfg.AggressiveDefault = on
+	case "check_updates":
+		cfg.CheckUpdates = on
 	}
 	return cfg
 }
@@ -232,6 +234,8 @@ func ToggleValue(cfg core.ConfigWithLegacy, key string) bool {
 		return cfg.CheckAssociations
 	case "aggressive_default":
 		return cfg.AggressiveDefault
+	case "check_updates":
+		return cfg.CheckUpdates
 	}
 	return false
 }

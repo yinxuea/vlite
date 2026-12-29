@@ -38,7 +38,7 @@ jobs:
       # internal/platform/wic、internal/platform/comutil 不进 vet：COM vtable 调用
       # 必须把 uintptr 转成指针，go vet 的 unsafeptr 分析器无法建模这种调用。
       - name: Vet
-        run: go vet ./internal/core ./internal/fluent ./internal/platform ./internal/tools ./internal/shell ./internal/dev/... ./internal/tools/viewer/... ./internal/tools/video ./cmd/vlite-go
+        run: go vet ./internal/core ./internal/fluent ./internal/platform ./internal/tools ./internal/shell ./internal/dev/... ./internal/tools/viewer/... ./internal/tools/video ./internal/update ./cmd/vlite-go
 
       - name: Test
         run: go test ./...
@@ -82,6 +82,8 @@ jobs:
         run: ./scripts/build_release.ps1
 
       # 绿色 exe 压缩包：图标已在 syso 里嵌进 exe，运行时不依赖 assets/。
+      # 命名规则 vlite-<tag>-x86_64-windows.zip 是客户端更新器的资产选择约定
+      # （internal/update AssetSuffix），改名会让旧客户端找不到更新包。
       - name: Package portable
         shell: pwsh
         run: |
@@ -89,8 +91,13 @@ jobs:
           $tag = '${{ github.ref_name }}'
           $asset = "vlite-$tag-x86_64-windows.zip"
           Compress-Archive -Path 'vlite.exe' -DestinationPath $asset -Force
+          # 客户端更新器校验下载用的 SHA-256：优先用 GitHub API 的 digest 字段，
+          # 该字段缺失时回退读取本文件（格式同 sha256sum）。
+          $hash = (Get-FileHash -Path $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $asset" | Set-Content -Path 'SHA256SUMS.txt' -Encoding ascii
           Add-Content -Path $env:GITHUB_ENV -Value "ASSET=$asset" -Encoding utf8
-          Get-Item $asset | Select-Object Name, Length | Format-Table -AutoSize
+          Add-Content -Path $env:GITHUB_ENV -Value "CHECKSUMS=SHA256SUMS.txt" -Encoding utf8
+          Get-ChildItem $asset, 'SHA256SUMS.txt' | Select-Object Name, Length | Format-Table -AutoSize
 
       # 发布 Release，Notes 从 commit 自动生成。预发布 tag 标记为 prerelease。
       - name: Publish release
@@ -101,13 +108,14 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $tag = '${{ github.ref_name }}'
           $asset = $env:ASSET
-          $releaseArgs = @($tag, $asset, '--title', "VLite $tag", '--generate-notes')
+          $checksums = $env:CHECKSUMS
+          $releaseArgs = @($tag, $asset, $checksums, '--title', "VLite $tag", '--generate-notes')
           if ($tag -match '-') { $releaseArgs += '--prerelease' }
 
           # 同一 tag 重推时走 upload --clobber，不让"Release 已存在"把流水线卡死。
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $asset --clobber
+            gh release upload $tag $asset $checksums --clobber
           } else {
             gh release create @releaseArgs
           }

@@ -92,6 +92,11 @@ func TestThemeToggleAndReset(t *testing.T) {
 	if !ToggleValue(cfg, "check_associations") {
 		t.Error("toggle not set")
 	}
+	cfg.CheckUpdates = false
+	cfg = SetToggle(cfg, "check_updates", true)
+	if !ToggleValue(cfg, "check_updates") {
+		t.Error("check_updates toggle not set")
+	}
 
 	cfg.ShortcutOverrides = map[string]string{"images.next": "j"}
 	cfg = Reset(cfg, ResetShortcuts)

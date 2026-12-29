@@ -47,7 +47,10 @@ func OpenInExplorer(path string) error {
 		}
 	}
 	// 最后兜底：把请求交给 explorer.exe，但绝不依据其退出码判定成败。
-	proc, err := os.StartProcess("explorer.exe", []string{"explorer.exe", "/select,", `"` + abs + `"`}, nil)
+	// Windows 上 os.StartProcess 的 ProcAttr 不能为 nil（会解引用空指针），且 Files 必须恰好 3 个。
+	proc, err := os.StartProcess("explorer.exe", []string{"explorer.exe", "/select,", `"` + abs + `"`}, &os.ProcAttr{
+		Files: []*os.File{os.Stdin, os.Stdout, os.Stderr},
+	})
 	if err == nil {
 		_ = proc.Release()
 		return nil

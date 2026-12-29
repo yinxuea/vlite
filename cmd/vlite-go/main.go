@@ -20,6 +20,7 @@ import (
 	clipboardstore "github.com/yinxuea/vlite-go/internal/tools/clipboard/store"
 	"github.com/yinxuea/vlite-go/internal/tools/viewer/domain"
 	"github.com/yinxuea/vlite-go/internal/ui/dialog"
+	"github.com/yinxuea/vlite-go/internal/update"
 )
 
 const (
@@ -54,6 +55,12 @@ var (
 func main() {
 	openByToolFn = openByTool
 	openQuickPickFn = openQuickPick
+
+	// 自动更新的助手进程：等待旧版本退出 → 替换 exe → 启动新版本。
+	// 必须在热重载、单实例锁与正常启动流程之前处理，否则助手会抢占主实例锁或打开底座。
+	if req, ok := update.ParseHelperArgs(os.Args[1:]); ok {
+		os.Exit(runUpdateHelper(req))
+	}
 
 	// 旧版把配置 / 数据 / 日志 / 几何写在 exe 同级目录；启动时先搬到统一数据目录。
 	migrated := shell.MigrateLegacyData()
@@ -90,6 +97,12 @@ func main() {
 	appStore = st
 	storage.SetDefault(st)
 	defer st.Close()
+	// 清理上一次自动更新留下的旧 exe 备份与 updates 缓存（助手可能仍在退出，删不掉的留到下次）。
+	if exe, err := os.Executable(); err == nil {
+		if abs, err := filepath.Abs(exe); err == nil {
+			update.CleanupArtifacts(shell.DataDir(), abs)
+		}
+	}
 	shell.SetGeometryBackend(
 		func() ([]byte, error) { return st.GetSetting(storage.GeometryKey) },
 		func(data []byte) error { return st.SetSetting(storage.GeometryKey, data) },
@@ -130,11 +143,19 @@ func main() {
 	shellState.SetAfterSaveHandler(func(cfg core.ConfigWithLegacy) {
 		_ = clipboard.SyncGlobalHotkey(cfg, triggerQuickPick)
 	})
+	shellState.SetUpdateHandler(
+		func() { startUpdateCheck(true) },
+		triggerUpdateDownload,
+		triggerUpdateInstall,
+	)
 
 	// 托盘常驻后，用户点主窗口 × 只是隐藏到托盘；只有真正退出
 	// （托盘菜单 / App.Quit / 系统注销关机）才允许关闭窗口。
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) { quitting = true })
-	mygo.App.OnQuitCanceled(func() { quitting = false })
+	mygo.App.OnQuitCanceled(func() {
+		quitting = false
+		cancelPendingUpdateInstall()
+	})
 
 	mygo.App.OnWillQuit(func(e *mygo.QuitEvent) {
 		if err := shellState.Save(); err != nil {
@@ -194,6 +215,8 @@ func main() {
 	}
 
 	mygo.App.WhenReady(func() {
+		// 启动时静默检查更新（可在设置页关闭）：有新版本才提示，不自动下载或安装。
+		startUpdateCheck(false)
 		// 进程级剪贴板后台监听与系统托盘：关掉全部窗口仍持续记录，Alt+V 随时呼出。
 		startClipboardDaemon()
 		setupTray()
